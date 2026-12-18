@@ -29,6 +29,9 @@ const HELIOS_POSITION := Vector3(520.0, 95.0, -620.0)
 const JUMP_GATE_RADIUS: float = 140.0
 const LANE_CORRIDOR_RADIUS: float = 46.0
 const LANE_ACCELERATION: float = 230.0
+const MARKET_TARGET_STOCK: int = 24
+const MARKET_MAX_STOCK: int = 72
+const MARKET_ELASTICITY: float = 0.22
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -82,6 +85,8 @@ var docked_station_id: String = ""
 var nav_station_id: String = "kepler7"
 var save_enabled: bool = true
 var save_path: String = "user://starfall_career.json"
+var market_state: Dictionary = {}
+var market_ticks: int = 0
 var notices: Array[Dictionary] = []
 var damage_flash: float = 0.0
 
@@ -451,6 +456,7 @@ func start_new_career(_from_title: bool = false) -> void:
 	nav_station_id = "kepler7"
 	active_mission = CareerCatalog.starter_mission()
 	last_mission_result = {}
+	_reset_market_state()
 	missile_stock = CombatCatalog.default_missile_stock()
 	selected_missile = CombatCatalog.JAVELIN
 	max_countermeasures = CombatCatalog.MAX_COUNTERMEASURES
@@ -812,6 +818,7 @@ func _perform_jump(gate_info: Dictionary) -> bool:
 	kill_goal = 0
 	_objective_return_announced = false
 	_load_system_nodes(target_system)
+	advance_markets(1)
 	var entry_gate: Dictionary = _find_gate_to(previous_system)
 	var spawn_position: Vector3 = Vector3.ZERO
 	if not entry_gate.is_empty():
@@ -1260,6 +1267,7 @@ func _complete_active_mission() -> void:
 	var reward: int = int(completed.get("reward", 0))
 	credits += reward
 	missions_completed += 1
+	advance_markets(1)
 	var issuer: String = String(completed.get("issuer_faction", "ofa"))
 	_adjust_reputation(issuer, float(completed.get("rep_reward", 0.0)))
 	_adjust_reputation("raiders", -0.02)
@@ -1291,6 +1299,88 @@ func repair_cost() -> int:
 	return int(ceil(maxf(0.0, player.max_hull - player.hull) * float(CareerCatalog.HULL_REPAIR_PRICE)))
 
 
+func _reset_market_state() -> void:
+	market_state = {}
+	for base_id: String in CareerCatalog.STATION_ORDER:
+		var base_state: Dictionary = {}
+		for item_id: String in CareerCatalog.market_items(base_id):
+			base_state[item_id] = MARKET_TARGET_STOCK
+		market_state[base_id] = base_state
+	market_ticks = 0
+
+
+func _ensure_market_state() -> void:
+	if market_state.is_empty():
+		_reset_market_state()
+	for base_id: String in CareerCatalog.STATION_ORDER:
+		if not market_state.has(base_id):
+			market_state[base_id] = {}
+		for item_id: String in CareerCatalog.market_items(base_id):
+			if not (market_state[base_id] as Dictionary).has(item_id):
+				market_state[base_id][item_id] = MARKET_TARGET_STOCK
+
+
+func market_stock(base_id: String, item_id: String) -> int:
+	_ensure_market_state()
+	return int((market_state.get(base_id, {}) as Dictionary).get(item_id, MARKET_TARGET_STOCK))
+
+
+func get_market_quote(base_id: String, item_id: String) -> Array:
+	var baseline: Array = CareerCatalog.market_price(base_id, item_id)
+	if baseline.size() < 2:
+		return [0, 0]
+	var stock: float = maxf(1.0, float(market_stock(base_id, item_id)))
+	var factor: float = clampf(pow(float(MARKET_TARGET_STOCK) / stock, MARKET_ELASTICITY), 0.62, 1.75)
+	var buy_price: int = maxi(1, int(round(float(baseline[0]) * factor)))
+	var sell_price: int = maxi(1, int(floor(float(baseline[1]) * factor)))
+	if sell_price >= buy_price:
+		sell_price = maxi(1, buy_price - 1)
+	return [buy_price, sell_price]
+
+
+func get_market_baseline(base_id: String, item_id: String) -> Array:
+	return CareerCatalog.market_price(base_id, item_id)
+
+
+func advance_markets(ticks: int = 1) -> void:
+	_ensure_market_state()
+	if ticks <= 0:
+		return
+	for _tick: int in ticks:
+		for base_id: String in market_state.keys():
+			var base_state: Dictionary = market_state[base_id]
+			for item_id: String in base_state.keys():
+				var stock: int = int(base_state[item_id])
+				if stock < MARKET_TARGET_STOCK:
+					var gap: int = MARKET_TARGET_STOCK - stock
+					stock = mini(MARKET_TARGET_STOCK, stock + maxi(1, int(ceil(float(gap) * 0.18))))
+				elif stock > MARKET_TARGET_STOCK:
+					var gap_high: int = stock - MARKET_TARGET_STOCK
+					stock = maxi(MARKET_TARGET_STOCK, stock - maxi(1, int(ceil(float(gap_high) * 0.18))))
+				base_state[item_id] = stock
+		market_ticks += 1
+
+
+func get_market_headline(base_id: String) -> String:
+	var best_item: String = ""
+	var best_ratio: float = 0.0
+	for item_id: String in CareerCatalog.market_items(base_id):
+		var baseline: Array = CareerCatalog.market_price(base_id, item_id)
+		var quote: Array = get_market_quote(base_id, item_id)
+		if int(baseline[0]) <= 0:
+			continue
+		var ratio: float = float(quote[0]) / float(baseline[0])
+		if ratio > best_ratio:
+			best_ratio = ratio
+			best_item = item_id
+	if best_item.is_empty():
+		return "行情 // 暂无本地报价"
+	var percent: int = int(round((best_ratio - 1.0) * 100.0))
+	return "行情 // 本周周期 #%d · 本地最紧俏：%s（买价较基准 %+d%% · 库存 %d）" % [
+		market_ticks, CareerCatalog.commodity_name(best_item), percent, market_stock(base_id, best_item),
+	]
+
+
 func base_repair_hull() -> bool:
 	if state != "docked":
 		return false
@@ -1310,7 +1400,11 @@ func base_buy_commodity(item_id: String, qty: int) -> bool:
 		return false
 	if not CareerCatalog.MARKETS.get(docked_station_id, {}).has(item_id):
 		return false
-	var row: Array = CareerCatalog.market_price(docked_station_id, item_id)
+	_ensure_market_state()
+	var stock: int = market_stock(docked_station_id, item_id)
+	if stock < qty:
+		return false
+	var row: Array = get_market_quote(docked_station_id, item_id)
 	var total: int = int(row[0]) * qty
 	if credits < total:
 		return false
@@ -1318,6 +1412,7 @@ func base_buy_commodity(item_id: String, qty: int) -> bool:
 		return false
 	credits -= total
 	add_cargo(item_id, qty)
+	market_state[docked_station_id][item_id] = stock - qty
 	save_career()
 	return true
 
@@ -1329,9 +1424,14 @@ func base_sell_commodity(item_id: String, qty: int) -> bool:
 		return false
 	if int(cargo.get(item_id, 0)) < qty:
 		return false
-	var row: Array = CareerCatalog.market_price(docked_station_id, item_id)
+	_ensure_market_state()
+	var stock: int = market_stock(docked_station_id, item_id)
+	if stock + qty > MARKET_MAX_STOCK:
+		return false
+	var row: Array = get_market_quote(docked_station_id, item_id)
 	remove_cargo(item_id, qty)
 	credits += int(row[1]) * qty
+	market_state[docked_station_id][item_id] = stock + qty
 	save_career()
 	return true
 
@@ -1450,6 +1550,8 @@ func save_career() -> bool:
 		"current_system_id": current_system_id,
 		"active_mission": active_mission.duplicate(true) if not active_mission.is_empty() else {},
 		"hull": player.hull,
+		"market_state": market_state.duplicate(true),
+		"market_ticks": market_ticks,
 	}
 	var file: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
@@ -1503,6 +1605,17 @@ func _load_career() -> bool:
 		for slot: Variant in active_mission.get("slots", []):
 			loaded_slots.append(int(slot))
 		active_mission["slots"] = loaded_slots
+	_reset_market_state()
+	var saved_markets: Variant = data.get("market_state", {})
+	if saved_markets is Dictionary and not (saved_markets as Dictionary).is_empty():
+		for base_id: String in CareerCatalog.STATION_ORDER:
+			var saved_base: Variant = (saved_markets as Dictionary).get(base_id, {})
+			if not saved_base is Dictionary:
+				continue
+			for item_id: String in CareerCatalog.market_items(base_id):
+				if (saved_base as Dictionary).has(item_id):
+					market_state[base_id][item_id] = clampi(int(saved_base[item_id]), 0, MARKET_MAX_STOCK)
+	market_ticks = maxi(0, int(data.get("market_ticks", 0)))
 	last_mission_result = {}
 	kills = 0
 	kill_goal = int(active_mission.get("required", 0)) if not active_mission.is_empty() else 0
@@ -2670,6 +2783,13 @@ func _run_capture() -> void:
 			start_game(false)
 			await _wait_physics_frames(6)
 			_enter_base("aurora_resort")
+			base_menu._set_tab("trade")
+			await _wait_process_frames(12)
+		"economy":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			base_buy_commodity("water", 5)
 			base_menu._set_tab("trade")
 			await _wait_process_frames(12)
 		"gate":

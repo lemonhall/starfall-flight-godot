@@ -318,6 +318,7 @@ func _row() -> HBoxContainer:
 
 func _render_bar(sid: String) -> void:
 	_section("酒吧与任务板", "JOB BOARD  //  完成签发基地的合同可获得信用点与声望")
+	_content.add_child(_label(String(game.call("get_market_headline", sid)), 13, CYAN, false, true))
 	if not (game.active_mission as Dictionary).is_empty():
 		var mission: Dictionary = game.active_mission
 		_content.add_child(_label("当前合同  //  %s" % String(mission.get("title", "")), 20, CYAN, true))
@@ -388,9 +389,9 @@ func _on_bribe() -> void:
 
 
 func _render_trade(sid: String) -> void:
-	_section("商品交易", "COMMODITY TRADER  //  本基地 %d 种货；每件占 1 货舱，价格静态，跨基地找价差" % CareerCatalog.market_items(sid).size())
+	_section("商品交易", "COMMODITY TRADER  //  %d 种本地货 · 市场周期 #%d；买卖会推动库存与报价，跃迁/交付合同后逐步回归" % [CareerCatalog.market_items(sid).size(), int(game.market_ticks)])
 	var header := _row()
-	for text_width: Array in [["商品", 240.0], ["买入 / 卖出", 190.0], ["持有", 70.0]]:
+	for text_width: Array in [["商品", 240.0], ["动态报价 / 库存", 200.0], ["持有", 60.0]]:
 		var h := _label(String(text_width[0]), 12, MUTED, false, true)
 		h.custom_minimum_size = Vector2(float(text_width[1]), 0.0)
 		header.add_child(h)
@@ -403,13 +404,15 @@ func _render_trade(sid: String) -> void:
 		name_box.add_child(_label("%s  ·  %s  /  %s" % [String(spec["name"]), String(spec["code"]), String(spec.get("category", "商品"))], 15, WHITE, true))
 		name_box.add_child(_label(String(spec["description"]), 12, MUTED))
 		row.add_child(name_box)
-		var price: Array = CareerCatalog.market_price(sid, item_id)
-		var price_label := _label("买 %d  /  卖 %d" % [int(price[0]), int(price[1])], 15, AMBER, false, true)
-		price_label.custom_minimum_size = Vector2(190.0, 0.0)
+		var price: Array = game.call("get_market_quote", sid, item_id)
+		var baseline: Array = CareerCatalog.market_price(sid, item_id)
+		var quote_color: Color = AMBER if int(price[0]) > int(baseline[0]) else (GREEN if int(price[0]) < int(baseline[0]) else Color("#d5eaff"))
+		var price_label := _label("买 %d / 卖 %d · 存%d" % [int(price[0]), int(price[1]), int(game.call("market_stock", sid, item_id))], 14, quote_color, false, true)
+		price_label.custom_minimum_size = Vector2(200.0, 0.0)
 		price_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(price_label)
 		var held := _label("×%d" % int((game.cargo as Dictionary).get(item_id, 0)), 16, WHITE, true, true)
-		held.custom_minimum_size = Vector2(52.0, 0.0)
+		held.custom_minimum_size = Vector2(48.0, 0.0)
 		held.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(held)
 		for action: Array in [["买 1", "buy", 1], ["买 5", "buy", 5], ["卖 1", "sell", 1], ["卖 5", "sell", 5]]:
@@ -424,15 +427,17 @@ func _on_trade(item_id: String, mode: String, qty: int) -> void:
 	if mode == "buy":
 		ok = bool(game.call("base_buy_commodity", item_id, qty))
 		if ok:
-			_say("已买入 %s ×%d。" % [CareerCatalog.commodity_name(item_id), qty], GREEN)
+			var buy_quote: Array = game.call("get_market_quote", game.docked_station_id, item_id)
+			_say("已买入 %s ×%d · 现价 买%d/卖%d · 库存%d。" % [CareerCatalog.commodity_name(item_id), qty, int(buy_quote[0]), int(buy_quote[1]), int(game.call("market_stock", game.docked_station_id, item_id))], GREEN)
 		else:
-			_say("买入失败：信用点不足，或货舱不够。", AMBER)
+			_say("买入失败：信用点不足、本地库存不够，或货舱已满。", AMBER)
 	else:
 		ok = bool(game.call("base_sell_commodity", item_id, qty))
 		if ok:
-			_say("已卖出 %s ×%d。" % [CareerCatalog.commodity_name(item_id), qty], GREEN)
+			var sell_quote: Array = game.call("get_market_quote", game.docked_station_id, item_id)
+			_say("已卖出 %s ×%d · 现价 买%d/卖%d · 库存%d。" % [CareerCatalog.commodity_name(item_id), qty, int(sell_quote[0]), int(sell_quote[1]), int(game.call("market_stock", game.docked_station_id, item_id))], GREEN)
 		else:
-			_say("卖出失败：没有持有这么多 %s。" % CareerCatalog.commodity_name(item_id), AMBER)
+			_say("卖出失败：没有持有这么多 %s，或本地收购库存已达上限。" % CareerCatalog.commodity_name(item_id), AMBER)
 	refresh()
 
 

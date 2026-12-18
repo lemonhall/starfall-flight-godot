@@ -317,6 +317,7 @@ func _test_runtime() -> void:
 	await _test_mission_career(game, player)
 	await _test_galaxy_foundation(game, player)
 	await _test_travel_assists(game, player)
+	await _test_dynamic_economy(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -878,6 +879,7 @@ func _test_career_systems(game: Node, player: PlayerShip) -> void:
 	game.set("credits", 10)
 	_check(not bool(game.call("base_buy_commodity", "water", 1)) and int(game.get("credits")) == 10, "buying with insufficient credits is refused without overdraft")
 	game.set("credits", 1000)
+	((game.get("market_state") as Dictionary)["kepler7"] as Dictionary)["water"] = 24
 	_check(bool(game.call("base_buy_commodity", "water", 20)) and int(game.call("cargo_used")) == 20 and int(game.get("credits")) == 720, "buying fills the 20-unit Kestrel hold")
 	_check(not bool(game.call("base_buy_commodity", "water", 1)) and int(game.get("credits")) == 720, "buying beyond cargo capacity is refused without charging")
 	game.set("cargo", {})
@@ -1164,6 +1166,126 @@ func _test_galaxy_foundation(game: Node, player: PlayerShip) -> void:
 	print("-- galaxy: star map, gates, multi-system travel, new bases and ships")
 	game.call("start_game", false)
 	await physics_frame
+	_check(String(game.get("current_system_id")) == "kepler" and int(game.get("stations").size()) == 4 and int(game.get("gates").size()) == 2, "new career opens Kepler with four bases and two gate links")
+	var home_ids: Array[String] = []
+	for entry: Dictionary in game.call("get_current_bases"):
+		home_ids.append(String(entry.id))
+	_check(home_ids == ["kepler7", "helios", "aurelia", "vesta_anchor"], "current-system base list includes the two launch bases plus the new farm and anchor")
+	_check(game.get("station") != null and game.get("helios_station") != null, "legacy Kepler/Helios aliases remain valid in the home system")
+	var home_positions: Dictionary = {}
+	for entry: Dictionary in game.call("get_current_bases"):
+		home_positions[String(entry.id)] = (entry.node as RelayStation).global_position
+	_check((home_positions["kepler7"] as Vector3).is_equal_approx(Vector3(-155.0, 42.0, -125.0)) and (home_positions["helios"] as Vector3).is_equal_approx(Vector3(520.0, 95.0, -620.0)), "tuned Kepler-7 and Helios positions are unchanged")
+
+	# Gate travel is intentionally blocked until the current contract is resolved.
+	var gate_to_meridian: Dictionary = game.call("_find_gate_to", "meridian")
+	player.global_position = gate_to_meridian.position
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(not bool(game.call("request_jump")) and String(game.get("current_system_id")) == "kepler" and not (game.get("active_mission") as Dictionary).is_empty(), "an active contract blocks gate travel")
+	game.call("_enter_base", "kepler7")
+	_check(bool(game.call("abandon_active_mission")), "abandon intro at Kepler before galaxy travel")
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and (game.get("active_mission") as Dictionary).is_empty(), "free flight is ready for star-map travel")
+
+	# Star map overlay freezes flight, lists all systems, and plans a multi-jump route.
+	var star_map: StarMap = game.get("star_map")
+	game.call("open_star_map")
+	await process_frame
+	_check(game.get("state") == "star_map" and star_map.visible and not player.controls_enabled and star_map._system_buttons.size() == 8, "M opens the eight-system star map and freezes flight controls")
+	_check(_near(game.get("station").global_position.distance_to(home_positions["kepler7"]), 0.0), "star map does not rebuild the current system")
+	_check(bool(game.call("plan_route_to_system", "aurora", "aurora_resort")), "star map plans a route across systems with a destination base")
+	var planned_route: Array[String] = game.get("travel_route").duplicate()
+	_check(planned_route == ["kepler", "meridian", "halcyon", "aurora"], "route follows the BFS gate graph Kepler -> Meridian -> Halcyon -> Aurora")
+	_check(String(game.call("get_nav_target_info").kind) == "gate" and String(game.call("get_nav_target_info").id) == "meridian", "route points navigation at the next jump gate")
+	_check(String(game.call("get_route_summary")).contains("3 次跃迁"), "star map route summary reports three jumps")
+	star_map._select_system("aurora")
+	star_map.refresh()
+	_check(star_map.visible and star_map._detail_title.text == "极光星域" and star_map._detail_bases.get_child_count() > 1, "clicking a remote system shows its description and four bases")
+	game.call("close_star_map")
+	await process_frame
+	_check(game.get("state") == "playing" and player.controls_enabled and String(game.call("get_nav_target_info").kind) == "gate", "closing the star map resumes flight with the first gate waypoint")
+
+	var cargo_before_travel: Dictionary = (game.get("cargo") as Dictionary).duplicate(true)
+	var ship_before_travel: String = String(game.get("ship_id"))
+	var market_ticks_before_travel: int = int(game.get("market_ticks"))
+	var visited_systems: Array[String] = [String(game.get("current_system_id"))]
+	var jump_guard: int = 0
+	while int((game.get("travel_route") as Array).size()) > 1 and jump_guard < 8:
+		jump_guard += 1
+		var nav: Dictionary = game.call("get_nav_target_info")
+		_check(String(nav.kind) == "gate", "each intermediate waypoint is a gate marker")
+		player.global_position = nav.position
+		player.linear_velocity = Vector3.ZERO
+		player.angular_velocity = Vector3.ZERO
+		player.reset_physics_interpolation()
+		var previous_system: String = String(game.get("current_system_id"))
+		var next_system: String = String(nav.id)
+		var jumped: bool = bool(game.call("request_jump"))
+		await process_frame
+		visited_systems.append(String(game.get("current_system_id")))
+		_check(jumped and String(game.get("current_system_id")) == next_system, "E gate jump moves from %s to %s" % [previous_system, next_system])
+		_check(int((game.get("stations") as Array).size()) == 4 and int((game.get("gates") as Array).size()) == UniverseCatalog.gate_neighbors(next_system).size(), "%s loads its own four base nodes and gate nodes" % next_system)
+		var loaded_system_ok: bool = true
+		for entry: Dictionary in game.call("get_current_bases"):
+			if String(CareerCatalog.STATIONS[String(entry.id)]["system_id"]) != next_system:
+				loaded_system_ok = false
+			if player.global_position.distance_to((entry.node as RelayStation).global_position) < 20.0:
+				loaded_system_ok = false
+		_check(loaded_system_ok, "%s base nodes all belong to the arrived system and do not overlap the entry spawn" % next_system)
+		_check(player.global_position.distance_to(game.call("_find_gate_to", previous_system).position) < 300.0, "arrival spawns just inside the return gate in %s" % next_system)
+	_check(visited_systems == planned_route, "three real gate jumps follow the planned four-system route")
+	_check(String(game.get("current_system_id")) == "aurora" and (game.get("travel_route") as Array).is_empty() and String(game.get("nav_station_id")) == "aurora_resort", "arrival at Aurora selects the destination base and clears the gate route")
+	_check(int(game.get("market_ticks")) == market_ticks_before_travel + 3, "three real gate jumps advance the galactic market cycle by three ticks")
+	_check(String(game.call("get_nav_target_info").kind) == "base" and String(game.call("get_nav_target_info").id) == "aurora_resort", "HUD navigation now targets the destination base")
+	_check(String(game.get("ship_id")) == ship_before_travel and (game.get("cargo") as Dictionary) == cargo_before_travel, "inter-system travel preserves ship and cargo")
+
+	# Dock at a new base; its local profile lists new goods.
+	var aurora_resort: RelayStation = game.call("get_station_by_id", "aurora_resort")
+	_check(aurora_resort != null, "Aurora Resort station node exists after travel")
+	player.global_position = aurora_resort.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	var aurora_dock_result: bool = bool(game.call("request_dock"))
+	_check(aurora_dock_result and game.get("state") == "docked" and String(game.get("docked_station_id")) == "aurora_resort", "docking at Aurora Resort opens that remote base")
+	_check(String(game.get("last_station_id")) == "aurora_resort" and (game.get("base_menu") as BaseMenu).visible, "remote base becomes the last-station save point")
+	game.set("credits", 1200)
+	game.set("cargo", {})
+	_check(bool(game.call("base_buy_commodity", "luxury", 1)) and int(game.get("credits")) < 1200 and int((game.get("cargo") as Dictionary).get("luxury", 0)) == 1, "remote base trader sells its local luxury goods using its own market")
+	_check(CareerCatalog.market_items("aurora_resort").size() >= 12 and CareerCatalog.market_items("aurora_resort").has("tobacco"), "Aurora trader exposes a distinct wider goods list")
+
+	# Persistence keeps the remote station and current system.
+	var temp_path: String = "user://starfall_test_galaxy_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "remote-base career save is written")
+	game.set("credits", 0)
+	game.set("cargo", {})
+	game.set("current_system_id", "kepler")
+	game.set("last_station_id", "kepler7")
+	_check(bool(game.call("_load_career")) and String(game.get("current_system_id")) == "aurora" and String(game.get("last_station_id")) == "aurora_resort", "loading restores Aurora system and its docked base")
+	_check(int(game.get("credits")) == 993 and int((game.get("cargo") as Dictionary).get("luxury", 0)) == 1, "remote save restores credits and local-goods cargo")
+	game.call("_enter_base", String(game.get("last_station_id")))
+	_check(game.get("state") == "docked" and int(game.get("stations").size()) == 4 and (game.get("base_menu") as BaseMenu).visible, "loaded remote career opens in Aurora Marina UI")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+
+	# New ship classes: real handling multipliers, visual scale rebuild and refit capacities.
+	game.set("credits", 100000)
+	_check(bool(game.call("base_buy_ship", "swift")) and String(game.get("ship_id")) == "swift", "buy Swift-Arrow at remote ship dealer")
+	_check(_near(player.speed_scale, 1.20) and _near(player.handling_scale, 1.20) and _near(player.visual.scale.x, 0.84, 0.01) and int(game.call("cargo_capacity")) == 15, "Swift is faster/turns quicker with smaller visual and 15 cargo")
+	_check(bool(game.call("base_buy_ship", "hermes")) and String(game.get("ship_id")) == "hermes" and _near(player.speed_scale, 1.25) and _near(player.handling_scale, 1.18) and _near(player.visual.scale.x, 0.95, 0.01) and int(game.call("cargo_capacity")) == 25, "Hermes rerolls the same flight platform to 1.25 speed / 1.18 turn with its own hull palette")
+	_check(bool(game.call("base_buy_ship", "clydesdale")) and String(game.get("ship_id")) == "clydesdale" and _near(player.speed_scale, 0.88) and _near(player.handling_scale, 0.82) and _near(player.visual.scale.x, 1.28, 0.01) and int(game.call("cargo_capacity")) == 70, "Clydesdale freighter is slower/heavier visually and restores its 70 cargo")
+	_check(player.mass == ShipDynamics.MASS and player.inertia.is_equal_approx(ShipDynamics.INERTIA_TENSOR), "handling multipliers do not rewrite the frozen 100-mass / inertia baseline")
+	game.call("leave_base")
+	_check(game.get("state") == "playing" and String(game.get("current_system_id")) == "aurora", "leaving remote base returns to Aurora free flight")
+	# Start the next test from a clean home career.
+	game.call("start_game", false)
+	await physics_frame
 
 
 func _test_travel_assists(game: Node, player: PlayerShip) -> void:
@@ -1242,121 +1364,105 @@ func _test_travel_assists(game: Node, player: PlayerShip) -> void:
 	player.apply_damage(1.0, Vector3.ZERO)
 	await physics_frame
 	_check(player.lane_boost == 0.0, "leaving the trade-lane corridor removes lane assist")
-	_check(String(game.get("current_system_id")) == "kepler" and int(game.get("stations").size()) == 4 and int(game.get("gates").size()) == 2, "new career opens Kepler with four bases and two gate links")
-	var home_ids: Array[String] = []
-	for entry: Dictionary in game.call("get_current_bases"):
-		home_ids.append(String(entry.id))
-	_check(home_ids == ["kepler7", "helios", "aurelia", "vesta_anchor"], "current-system base list includes the two launch bases plus the new farm and anchor")
-	_check(game.get("station") != null and game.get("helios_station") != null, "legacy Kepler/Helios aliases remain valid in the home system")
-	var home_positions: Dictionary = {}
-	for entry: Dictionary in game.call("get_current_bases"):
-		home_positions[String(entry.id)] = (entry.node as RelayStation).global_position
-	_check((home_positions["kepler7"] as Vector3).is_equal_approx(Vector3(-155.0, 42.0, -125.0)) and (home_positions["helios"] as Vector3).is_equal_approx(Vector3(520.0, 95.0, -620.0)), "tuned Kepler-7 and Helios positions are unchanged")
 
-	# Gate travel is intentionally blocked until the current contract is resolved.
-	var gate_to_meridian: Dictionary = game.call("_find_gate_to", "meridian")
-	player.global_position = gate_to_meridian.position
-	player.linear_velocity = Vector3.ZERO
-	player.reset_physics_interpolation()
-	_check(not bool(game.call("request_jump")) and String(game.get("current_system_id")) == "kepler" and not (game.get("active_mission") as Dictionary).is_empty(), "an active contract blocks gate travel")
-	game.call("_enter_base", "kepler7")
-	_check(bool(game.call("abandon_active_mission")), "abandon intro at Kepler before galaxy travel")
-	game.call("leave_base")
+
+func _test_dynamic_economy(game: Node, player: PlayerShip) -> void:
+	print("-- dynamic economy: stock, elasticity, UI, recovery, save/load")
+	game.call("start_game", false)
 	await physics_frame
-	_check(game.get("state") == "playing" and (game.get("active_mission") as Dictionary).is_empty(), "free flight is ready for star-map travel")
-
-	# Star map overlay freezes flight, lists all systems, and plans a multi-jump route.
-	var star_map: StarMap = game.get("star_map")
-	game.call("open_star_map")
+	_check(int(game.get("market_ticks")) == 0 and int(game.call("market_stock", "kepler7", "water")) == 24 and int(game.call("market_stock", "aurora_resort", "luxury")) == 24, "new career seeds each local market at the target stock of 24")
+	var all_baseline: bool = true
+	var all_spread: bool = true
+	for base_id: String in CareerCatalog.STATION_ORDER:
+		for item_id: String in CareerCatalog.market_items(base_id):
+			var quote: Array = game.call("get_market_quote", base_id, item_id)
+			var baseline: Array = CareerCatalog.market_price(base_id, item_id)
+			if quote != baseline:
+				all_baseline = false
+			if int(quote[0]) <= int(quote[1]):
+				all_spread = false
+	_check(all_baseline and all_spread, "at target stock every dynamic quote equals the static baseline and buy stays above sell")
+	game.call("_enter_base", "kepler7")
 	await process_frame
-	_check(game.get("state") == "star_map" and star_map.visible and not player.controls_enabled and star_map._system_buttons.size() == 8, "M opens the eight-system star map and freezes flight controls")
-	_check(_near(game.get("station").global_position.distance_to(home_positions["kepler7"]), 0.0), "star map does not rebuild the current system")
-	_check(bool(game.call("plan_route_to_system", "aurora", "aurora_resort")), "star map plans a route across systems with a destination base")
-	var planned_route: Array[String] = game.get("travel_route").duplicate()
-	_check(planned_route == ["kepler", "meridian", "halcyon", "aurora"], "route follows the BFS gate graph Kepler -> Meridian -> Halcyon -> Aurora")
-	_check(String(game.call("get_nav_target_info").kind) == "gate" and String(game.call("get_nav_target_info").id) == "meridian", "route points navigation at the next jump gate")
-	_check(String(game.call("get_route_summary")).contains("3 次跃迁"), "star map route summary reports three jumps")
-	star_map._select_system("aurora")
-	star_map.refresh()
-	_check(star_map.visible and star_map._detail_title.text == "极光星域" and star_map._detail_bases.get_child_count() > 1, "clicking a remote system shows its description and four bases")
-	game.call("close_star_map")
-	await process_frame
-	_check(game.get("state") == "playing" and player.controls_enabled and String(game.call("get_nav_target_info").kind) == "gate", "closing the star map resumes flight with the first gate waypoint")
-
-	var cargo_before_travel: Dictionary = (game.get("cargo") as Dictionary).duplicate(true)
-	var ship_before_travel: String = String(game.get("ship_id"))
-	var visited_systems: Array[String] = [String(game.get("current_system_id"))]
-	var jump_guard: int = 0
-	while int((game.get("travel_route") as Array).size()) > 1 and jump_guard < 8:
-		jump_guard += 1
-		var nav: Dictionary = game.call("get_nav_target_info")
-		_check(String(nav.kind) == "gate", "each intermediate waypoint is a gate marker")
-		player.global_position = nav.position
-		player.linear_velocity = Vector3.ZERO
-		player.angular_velocity = Vector3.ZERO
-		player.reset_physics_interpolation()
-		var previous_system: String = String(game.get("current_system_id"))
-		var next_system: String = String(nav.id)
-		var jumped: bool = bool(game.call("request_jump"))
-		await process_frame
-		visited_systems.append(String(game.get("current_system_id")))
-		_check(jumped and String(game.get("current_system_id")) == next_system, "E gate jump moves from %s to %s" % [previous_system, next_system])
-		_check(int((game.get("stations") as Array).size()) == 4 and int((game.get("gates") as Array).size()) == UniverseCatalog.gate_neighbors(next_system).size(), "%s loads its own four base nodes and gate nodes" % next_system)
-		var loaded_system_ok: bool = true
-		for entry: Dictionary in game.call("get_current_bases"):
-			if String(CareerCatalog.STATIONS[String(entry.id)]["system_id"]) != next_system:
-				loaded_system_ok = false
-			if player.global_position.distance_to((entry.node as RelayStation).global_position) < 20.0:
-				loaded_system_ok = false
-		_check(loaded_system_ok, "%s base nodes all belong to the arrived system and do not overlap the entry spawn" % next_system)
-		_check(player.global_position.distance_to(game.call("_find_gate_to", previous_system).position) < 300.0, "arrival spawns just inside the return gate in %s" % next_system)
-	_check(visited_systems == planned_route, "three real gate jumps follow the planned four-system route")
-	_check(String(game.get("current_system_id")) == "aurora" and (game.get("travel_route") as Array).is_empty() and String(game.get("nav_station_id")) == "aurora_resort", "arrival at Aurora selects the destination base and clears the gate route")
-	_check(String(game.call("get_nav_target_info").kind) == "base" and String(game.call("get_nav_target_info").id) == "aurora_resort", "HUD navigation now targets the destination base")
-	_check(String(game.get("ship_id")) == ship_before_travel and (game.get("cargo") as Dictionary) == cargo_before_travel, "inter-system travel preserves ship and cargo")
-
-	# Dock at a new base; its local profile lists new goods.
-	var aurora_resort: RelayStation = game.call("get_station_by_id", "aurora_resort")
-	_check(aurora_resort != null, "Aurora Resort station node exists after travel")
-	player.global_position = aurora_resort.global_position + Vector3(0, 0, 30)
-	player.linear_velocity = Vector3.ZERO
-	player.reset_physics_interpolation()
-	var aurora_dock_result: bool = bool(game.call("request_dock"))
-	_check(aurora_dock_result and game.get("state") == "docked" and String(game.get("docked_station_id")) == "aurora_resort", "docking at Aurora Resort opens that remote base")
-	_check(String(game.get("last_station_id")) == "aurora_resort" and (game.get("base_menu") as BaseMenu).visible, "remote base becomes the last-station save point")
-	game.set("credits", 1200)
+	var base_menu: BaseMenu = game.get("base_menu")
+	game.set("credits", 1000)
 	game.set("cargo", {})
-	_check(bool(game.call("base_buy_commodity", "luxury", 1)) and int(game.get("credits")) < 1200 and int((game.get("cargo") as Dictionary).get("luxury", 0)) == 1, "remote base trader sells its local luxury goods using its own market")
-	_check(CareerCatalog.market_items("aurora_resort").size() >= 12 and CareerCatalog.market_items("aurora_resort").has("tobacco"), "Aurora trader exposes a distinct wider goods list")
+	_check(bool(game.call("base_buy_commodity", "water", 5)) and int(game.get("credits")) == 930 and int(game.call("market_stock", "kepler7", "water")) == 19, "buying 5 water at Kepler costs the baseline 70 CR and drains stock 24 -> 19")
+	var scarce: Array = game.call("get_market_quote", "kepler7", "water")
+	_check(int(scarce[0]) > 14 and int(scarce[1]) >= 10, "the drained stock raises the local buy quote and does not lower the sell quote below baseline")
+	_check(not bool(game.call("base_buy_commodity", "water", 20)) and int(game.get("credits")) == 930 and int(game.call("market_stock", "kepler7", "water")) == 19, "a buy larger than local stock is refused without charging or changing stock")
+	base_menu._set_tab("trade")
+	_check(base_menu._content.get_child_count() > 3, "trade UI renders dynamic quote/stock rows")
+	var credits_before_one_buy: int = int(game.get("credits"))
+	base_menu._on_trade("water", "buy", 1)
+	_check(int(game.get("credits")) == credits_before_one_buy - int(scarce[0]) and int(game.call("market_stock", "kepler7", "water")) == 18 and base_menu._status.text.contains("库存18") and base_menu._status.text.contains("现价"), "BaseMenu buy uses the dynamic quote and reports the new price and stock 18")
+	game.call("_enter_base", "helios")
+	await process_frame
+	_check(game.call("get_market_quote", "helios", "water") == [48, 38], "Helios water starts at its baseline quote")
+	var credits_before_sell: int = int(game.get("credits"))
+	_check(bool(game.call("base_sell_commodity", "water", 5)) and int(game.call("market_stock", "helios", "water")) == 29 and int(game.get("credits")) == credits_before_sell + 190 and int((game.get("cargo") as Dictionary).get("water", 0)) == 1, "selling 5 water at Helios pays 190 CR and fills stock 24 -> 29")
+	var glut: Array = game.call("get_market_quote", "helios", "water")
+	_check(int(glut[0]) < 48 and int(glut[1]) < 38, "a glut lowers both local buy and sell quotes below baseline")
+	game.set("cargo", {"water": 3})
+	game.set("market_state", (game.get("market_state") as Dictionary).duplicate(true))
+	((game.get("market_state") as Dictionary)["helios"] as Dictionary)["water"] = 70
+	var credits_before_overflow: int = int(game.get("credits"))
+	_check(not bool(game.call("base_sell_commodity", "water", 5)) and int(game.get("credits")) == credits_before_overflow and int(game.call("market_stock", "helios", "water")) == 70 and int((game.get("cargo") as Dictionary).get("water", 0)) == 3, "selling into a nearly full base is refused without changing credits, cargo or stock")
+	var quote_at_70: Array = game.call("get_market_quote", "helios", "water")
+	_check(bool(game.call("base_sell_commodity", "water", 2)) and int(game.call("market_stock", "helios", "water")) == 72 and int(game.get("credits")) == credits_before_overflow + int(quote_at_70[1]) * 2, "selling 2 units up to stock 72 pays the dynamic sell quote")
+	_check(not bool(game.call("base_sell_commodity", "water", 1)) and int((game.get("cargo") as Dictionary).get("water", 0)) == 1, "the base refuses more purchases at stock cap 72")
+	((game.get("market_state") as Dictionary)["helios"] as Dictionary)["luxury"] = 3
+	game.set("credits", 100000)
+	game.set("cargo", {})
+	var credits_before_scarce: int = int(game.get("credits"))
+	_check(not bool(game.call("base_buy_commodity", "luxury", 5)) and int(game.get("credits")) == credits_before_scarce and int(game.call("market_stock", "helios", "luxury")) == 3, "buying more luxury than the 3 local units is refused")
+	var quote_at_3: Array = game.call("get_market_quote", "helios", "luxury")
+	_check(bool(game.call("base_buy_commodity", "luxury", 3)) and int(game.call("market_stock", "helios", "luxury")) == 0 and int(game.get("credits")) == credits_before_scarce - int(quote_at_3[0]) * 3 and int((game.get("cargo") as Dictionary).get("luxury", 0)) == 3, "buying all 3 local luxury units charges the scarcity quote and leaves stock 0")
+	var zero_quote: Array = game.call("get_market_quote", "helios", "luxury")
+	_check(int(zero_quote[0]) > int(quote_at_3[0]) and int(zero_quote[1]) > int(quote_at_3[1]), "stock 0 pushes the exotic quote to the scarcity ceiling")
+	_check(not bool(game.call("base_buy_commodity", "luxury", 1)) and int(game.get("credits")) == credits_before_scarce - int(quote_at_3[0]) * 3, "buying at zero stock is refused without charge")
+	game.call("advance_markets", 1)
+	_check(int(game.call("market_stock", "helios", "luxury")) == 5 and int(game.get("market_ticks")) == 1, "one market tick restores 5 units toward the target from stock 0")
+	var after_one_tick: Array = game.call("get_market_quote", "helios", "luxury")
+	_check(int(after_one_tick[0]) < int(zero_quote[0]) and int(after_one_tick[1]) < int(zero_quote[1]), "replenishing stock lowers the scarcity quote")
+	game.call("advance_markets", 12)
+	_check(int(game.call("market_stock", "helios", "luxury")) >= 21 and int(game.call("market_stock", "helios", "luxury")) <= 24 and int(game.get("market_ticks")) == 13, "twelve more ticks bring the depleted market back toward target stock")
+	var recovered_quote: Array = game.call("get_market_quote", "helios", "luxury")
+	_check(int(recovered_quote[0]) < int(after_one_tick[0]) and int(recovered_quote[0]) >= int(round(340.0 * 1.0)), "recovered stock is near the original Helios luxury baseline")
+	var all_bounded: bool = true
+	for base_id: String in CareerCatalog.STATION_ORDER:
+		for item_id: String in CareerCatalog.market_items(base_id):
+			var stock_value: int = int(game.call("market_stock", base_id, item_id))
+			var q: Array = game.call("get_market_quote", base_id, item_id)
+			if stock_value < 0 or stock_value > 72 or int(q[0]) <= int(q[1]):
+				all_bounded = false
+	_check(all_bounded, "all seeded markets keep stock in 0..72 and maintain a positive spread")
 
-	# Persistence keeps the remote station and current system.
-	var temp_path: String = "user://starfall_test_galaxy_%d.json" % OS.get_process_id()
+	# Market persistence and backward compatibility with pre-economy saves.
+	var temp_path: String = "user://starfall_test_economy_%d.json" % OS.get_process_id()
 	game.save_enabled = true
 	game.save_path = temp_path
 	if FileAccess.file_exists(temp_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
-	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "remote-base career save is written")
-	game.set("credits", 0)
-	game.set("cargo", {})
-	game.set("current_system_id", "kepler")
-	game.set("last_station_id", "kepler7")
-	_check(bool(game.call("_load_career")) and String(game.get("current_system_id")) == "aurora" and String(game.get("last_station_id")) == "aurora_resort", "loading restores Aurora system and its docked base")
-	_check(int(game.get("credits")) == 993 and int((game.get("cargo") as Dictionary).get("luxury", 0)) == 1, "remote save restores credits and local-goods cargo")
-	game.call("_enter_base", String(game.get("last_station_id")))
-	_check(game.get("state") == "docked" and int(game.get("stations").size()) == 4 and (game.get("base_menu") as BaseMenu).visible, "loaded remote career opens in Aurora Marina UI")
+	((game.get("market_state") as Dictionary)["kepler7"] as Dictionary)["water"] = 7
+	((game.get("market_state") as Dictionary)["helios"] as Dictionary)["luxury"] = 31
+	game.set("market_ticks", 9)
+	var saved_water_quote: Array = game.call("get_market_quote", "kepler7", "water")
+	var saved_luxury_quote: Array = game.call("get_market_quote", "helios", "luxury")
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes the dynamic market state")
+	game.call("_reset_market_state")
+	_check(int(game.get("market_ticks")) == 0 and int(game.call("market_stock", "kepler7", "water")) == 24, "reset returns the test economy to target stock")
+	_check(bool(game.call("_load_career")) and int(game.get("market_ticks")) == 9 and int(game.call("market_stock", "kepler7", "water")) == 7 and int(game.call("market_stock", "helios", "luxury")) == 31, "load restores market ticks and per-base/per-item stocks")
+	_check(game.call("get_market_quote", "kepler7", "water") == saved_water_quote and game.call("get_market_quote", "helios", "luxury") == saved_luxury_quote, "load restores the exact dynamic quotes")
+	var old_file: FileAccess = FileAccess.open(temp_path, FileAccess.WRITE)
+	old_file.store_string(JSON.stringify({"version": 1, "credits": 2222, "ship_id": "kestrel", "last_station_id": "kepler7"}))
+	old_file.close()
+	game.set("market_ticks", 42)
+	game.call("_reset_market_state")
+	_check(bool(game.call("_load_career")) and int(game.get("credits")) == 2222 and int(game.get("market_ticks")) == 0 and int(game.call("market_stock", "kepler7", "water")) == 24, "a pre-economy v1 save still loads and receives fresh target-stock markets")
 	game.save_enabled = false
 	if FileAccess.file_exists(temp_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
-
-	# New ship classes: real handling multipliers, visual scale rebuild and refit capacities.
-	game.set("credits", 100000)
-	_check(bool(game.call("base_buy_ship", "swift")) and String(game.get("ship_id")) == "swift", "buy Swift-Arrow at remote ship dealer")
-	_check(_near(player.speed_scale, 1.20) and _near(player.handling_scale, 1.20) and _near(player.visual.scale.x, 0.84, 0.01) and int(game.call("cargo_capacity")) == 15, "Swift is faster/turns quicker with smaller visual and 15 cargo")
-	_check(bool(game.call("base_buy_ship", "hermes")) and String(game.get("ship_id")) == "hermes" and _near(player.speed_scale, 1.25) and _near(player.handling_scale, 1.18) and _near(player.visual.scale.x, 0.95, 0.01) and int(game.call("cargo_capacity")) == 25, "Hermes rerolls the same flight platform to 1.25 speed / 1.18 turn with its own hull palette")
-	_check(bool(game.call("base_buy_ship", "clydesdale")) and String(game.get("ship_id")) == "clydesdale" and _near(player.speed_scale, 0.88) and _near(player.handling_scale, 0.82) and _near(player.visual.scale.x, 1.28, 0.01) and int(game.call("cargo_capacity")) == 70, "Clydesdale freighter is slower/heavier visually and restores its 70 cargo")
-	_check(player.mass == ShipDynamics.MASS and player.inertia.is_equal_approx(ShipDynamics.INERTIA_TENSOR), "handling multipliers do not rewrite the frozen 100-mass / inertia baseline")
-	game.call("leave_base")
-	_check(game.get("state") == "playing" and String(game.get("current_system_id")) == "aurora", "leaving remote base returns to Aurora free flight")
-	# Start the next test from a clean home career.
-	game.call("start_game", false)
-	await physics_frame
+	game.call("_enter_base", "kepler7")
+	base_menu._set_tab("bar")
+	_check(base_menu._content.get_child_count() > 2 and base_menu._status.text.is_empty(), "bar with the dynamic market headline renders after loading")
