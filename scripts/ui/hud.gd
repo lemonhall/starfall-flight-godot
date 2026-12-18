@@ -1,0 +1,369 @@
+class_name GameHUD
+extends CanvasLayer
+## Menus, modals and button focus live here. The vector readouts are painted
+## by HudView below them.
+
+signal start_requested
+signal resume_requested
+signal restart_requested
+signal title_requested
+signal quit_requested
+
+var game: Node
+var view: HudView
+
+var _title_box: VBoxContainer
+var _pause_overlay: CenterContainer
+var _result_overlay: CenterContainer
+var _help_overlay: CenterContainer
+var _result_title: Label
+var _result_kicker: Label
+var _result_subtitle: Label
+var _result_stats: Label
+var _result_note: Label
+var _result_retry: Button
+var _last_state: String = ""
+var _last_help: bool = false
+var _help_context: String = "title"
+
+const AMBER := Color("#ffb454")
+const CYAN := Color("#73e9ff")
+const WHITE := Color("#edf7ff")
+const MUTED := Color("#91aabd")
+const INK := Color("#07111d")
+const RED := Color("#ff5b4c")
+
+
+func _ready() -> void:
+	layer = 10
+	view = HudView.new()
+	view.name = "TacticalReadouts"
+	view.game = game
+	add_child(view)
+	_build_title_controls()
+	_build_pause_panel()
+	_build_result_panel()
+	_build_help_panel()
+	_refresh_visibility()
+
+
+func _process(_delta: float) -> void:
+	if game == null:
+		return
+	_refresh_visibility()
+
+
+func _style(bg: Color, border: Color, border_width: int = 1, accent_left: Color = Color.TRANSPARENT) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(border_width)
+	style.content_margin_left = 22.0
+	style.content_margin_right = 22.0
+	style.content_margin_top = 11.0
+	style.content_margin_bottom = 11.0
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	if accent_left.a > 0.0:
+		style.border_width_left = 4
+		style.border_color = border
+		style.bg_color = bg
+	return style
+
+
+func _panel_style(danger: bool = false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.012, 0.027, 0.052, 0.96)
+	style.border_color = Color(RED if danger else AMBER, 0.66)
+	style.set_border_width_all(1)
+	style.border_width_top = 3
+	style.content_margin_left = 34.0
+	style.content_margin_right = 34.0
+	style.content_margin_top = 26.0
+	style.content_margin_bottom = 28.0
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	return style
+
+
+func _button(text: String, primary: bool = false, min_width: float = 380.0, height: float = 50.0) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(min_width, height)
+	button.focus_mode = Control.FOCUS_ALL
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_override("font", view.font_bold)
+	button.add_theme_font_size_override("font_size", 18)
+	if primary:
+		button.add_theme_stylebox_override("normal", _style(Color("#ffb454"), Color("#ffd58a"), 1))
+		button.add_theme_stylebox_override("hover", _style(Color("#ffd080"), Color("#fff2cf"), 1))
+		button.add_theme_stylebox_override("pressed", _style(Color("#dc8c35"), Color("#ffe3a8"), 1))
+		button.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), Color("#ffffff"), 2))
+		button.add_theme_color_override("font_color", INK)
+		button.add_theme_color_override("font_hover_color", INK)
+		button.add_theme_color_override("font_pressed_color", INK)
+		button.add_theme_color_override("font_focus_color", INK)
+	else:
+		button.add_theme_stylebox_override("normal", _style(Color(0.035, 0.078, 0.118, 0.86), Color(0.35, 0.7, 0.86, 0.36), 1))
+		button.add_theme_stylebox_override("hover", _style(Color(0.055, 0.14, 0.21, 0.96), AMBER, 1))
+		button.add_theme_stylebox_override("pressed", _style(Color(0.035, 0.09, 0.14, 0.96), AMBER, 1))
+		button.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), Color("#d9f7ff"), 2))
+		button.add_theme_color_override("font_color", Color("#d6e9f7"))
+		button.add_theme_color_override("font_hover_color", WHITE)
+		button.add_theme_color_override("font_pressed_color", AMBER)
+		button.add_theme_color_override("font_focus_color", WHITE)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.mouse_entered.connect(func() -> void:
+		if game != null and game.audio != null:
+			game.audio.play("ui", 1.25, -12.0)
+	)
+	button.pressed.connect(func() -> void:
+		if game != null and game.audio != null:
+			game.audio.play("ui", 0.9, -6.0)
+	)
+	return button
+
+
+func _label(text: String, size: int, color: Color, bold: bool = false, mono: bool = false) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_override("font", view.font_mono if mono else (view.font_bold if bold else view.font_ui))
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+
+func _rule(color: Color, height: float = 1.0) -> ColorRect:
+	var rule := ColorRect.new()
+	rule.color = color
+	rule.custom_minimum_size = Vector2(0.0, height)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return rule
+
+
+func _build_title_controls() -> void:
+	_title_box = VBoxContainer.new()
+	_title_box.name = "TitleControls"
+	_title_box.position = Vector2(94.0, 612.0)
+	_title_box.size = Vector2(392.0, 180.0)
+	_title_box.add_theme_constant_override("separation", 10)
+	add_child(_title_box)
+	var start_button := _button("启动引擎   [ ENTER ]", true, 392.0, 54.0)
+	start_button.pressed.connect(func() -> void: start_requested.emit())
+	_title_box.add_child(start_button)
+	var help_button := _button("操控简报   [ H ]", false, 392.0, 46.0)
+	help_button.pressed.connect(func() -> void: _show_help("title"))
+	_title_box.add_child(help_button)
+	var quit_button := _button("退出星域   [ ESC ]", false, 392.0, 46.0)
+	quit_button.pressed.connect(func() -> void: quit_requested.emit())
+	_title_box.add_child(quit_button)
+
+
+func _make_center_overlay(node_name: String) -> CenterContainer:
+	var center := CenterContainer.new()
+	center.name = node_name
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return center
+
+
+func _build_pause_panel() -> void:
+	_pause_overlay = _make_center_overlay("PauseOverlay")
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(580.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	_pause_overlay.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(_label("F L I G H T   S U S P E N D E D", 12, CYAN, false, true))
+	box.add_child(_label("航程暂停", 36, WHITE, true))
+	var subtitle := _label("引擎保持怠速。你的合同进度已保存在当前航程中。", 15, MUTED)
+	subtitle.custom_minimum_size = Vector2(0.0, 34.0)
+	box.add_child(subtitle)
+	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.25), 1.0))
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0.0, 4.0)
+	box.add_child(spacer)
+	var resume_button := _button("继续飞行   [ ESC ]", true, 512.0, 48.0)
+	resume_button.pressed.connect(func() -> void: resume_requested.emit())
+	box.add_child(resume_button)
+	var help_button := _button("查看操控简报   [ H ]", false, 512.0, 44.0)
+	help_button.pressed.connect(func() -> void: _show_help("pause"))
+	box.add_child(help_button)
+	var retry_button := _button("重新开始试航", false, 512.0, 44.0)
+	retry_button.pressed.connect(func() -> void: restart_requested.emit())
+	box.add_child(retry_button)
+	var title_button := _button("返回标题界面", false, 512.0, 44.0)
+	title_button.pressed.connect(func() -> void: title_requested.emit())
+	box.add_child(title_button)
+
+
+func _build_result_panel() -> void:
+	_result_overlay = _make_center_overlay("ResultOverlay")
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(720.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	_result_overlay.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	_result_kicker = _label("", 13, CYAN, false, true)
+	box.add_child(_result_kicker)
+	_result_title = _label("", 48, AMBER, true)
+	box.add_child(_result_title)
+	_result_subtitle = _label("", 17, Color("#cbdae7"))
+	_result_subtitle.custom_minimum_size = Vector2(0.0, 34.0)
+	box.add_child(_result_subtitle)
+	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.25)))
+	var stats_label := _label("", 12, MUTED, false, true)
+	box.add_child(stats_label)
+	_result_stats = _label("", 20, WHITE, true, true)
+	_result_stats.custom_minimum_size = Vector2(0.0, 68.0)
+	box.add_child(_result_stats)
+	_result_note = _label("", 14, MUTED)
+	_result_note.custom_minimum_size = Vector2(0.0, 36.0)
+	box.add_child(_result_note)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	_result_retry = _button("再次出击   [ R ]", true, 310.0, 50.0)
+	_result_retry.pressed.connect(func() -> void: restart_requested.emit())
+	row.add_child(_result_retry)
+	var title_button := _button("返回标题界面", false, 310.0, 50.0)
+	title_button.pressed.connect(func() -> void: title_requested.emit())
+	row.add_child(title_button)
+
+
+func _build_help_panel() -> void:
+	_help_overlay = _make_center_overlay("HelpOverlay")
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(800.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	_help_overlay.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 9)
+	panel.add_child(box)
+	box.add_child(_label("K E S T R E L - I X   /   F L I G H T   M A N U A L", 12, CYAN, false, true))
+	box.add_child(_label("操控简报", 36, WHITE, true))
+	box.add_child(_label("鼠标不是直接摇杆。你把光标放在想去的方向，飞控就会带着机头追过去。", 17, Color("#d6e5ef")))
+	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.25)))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 28)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	var rows: Array = [
+		["鼠标移动", "转向并决定压坡度方向"],
+		["W / S", "加油门 / 收油门（滚轮微调）"],
+		["A / D", "左右横移喷口"],
+		["空格", "双联脉冲炮开火"],
+		["Shift", "加力冲刺，消耗蓝色加力槽"],
+		["Q", "发射追踪导弹，锁定当前目标"],
+		["Tab", "切换最近的掠夺者目标"],
+		["E", "在开普勒-7 中继站靠港 / 结算"],
+		["H", "打开或关闭本简报"],
+		["Esc", "暂停 / 返回标题界面"],
+	]
+	for row: Array in rows:
+		var key_label := _label(row[0], 16, AMBER, true, true)
+		key_label.custom_minimum_size = Vector2(112.0, 0.0)
+		key_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		grid.add_child(key_label)
+		var description := _label(row[1], 16, Color("#d8e8f3"))
+		description.custom_minimum_size = Vector2(580.0, 0.0)
+		grid.add_child(description)
+	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.18)))
+	var tip := _label("空格射击的方向是机头准星，不是鼠标光标。把机头压到琥珀色提前量标记上再开火。", 15, MUTED)
+	box.add_child(tip)
+	var close_button := _button("明白，返回   [ H ]", true, 736.0, 48.0)
+	close_button.pressed.connect(func() -> void: _hide_help())
+	box.add_child(close_button)
+
+
+func _show_help(context: String) -> void:
+	_help_context = context
+	game.help_open = true
+	game.call("_on_help_opened", context)
+	_refresh_visibility()
+
+
+func _hide_help() -> void:
+	if not game.help_open:
+		return
+	game.help_open = false
+	game.call("_on_help_closed", _help_context)
+	_refresh_visibility()
+
+
+func close_help() -> void:
+	_hide_help()
+
+
+func _refresh_visibility() -> void:
+	if game == null or view == null:
+		return
+	var state: String = game.state
+	var help_open: bool = game.help_open
+	_title_box.visible = state == "title" and not help_open
+	_pause_overlay.visible = state == "paused" and not help_open
+	_result_overlay.visible = (state == "victory" or state == "dead") and not help_open
+	_help_overlay.visible = help_open
+	if state == _last_state and help_open == _last_help:
+		return
+	_last_state = state
+	_last_help = help_open
+	view.queue_redraw()
+	if state == "victory" or state == "dead":
+		_fill_result(state == "victory")
+
+
+func _fill_result(victory: bool) -> void:
+	var stats: Dictionary = game.call("get_result_stats")
+	if victory:
+		_result_kicker.text = "O F A   //   C O N T R A C T   C L O S E D"
+		_result_title.text = "合同完成"
+		_result_title.add_theme_color_override("font_color", Color("#ffd485"))
+		_result_subtitle.text = "开普勒-7 中继站已接收你的飞行日志。碎石带航道重新开放。"
+		_result_note.text = "结算金额包含清剿赏金、打捞核心与试航合同尾款。舰体已自动修复。"
+		_result_retry.text = "再次出击   [ R ]"
+	else:
+		_result_kicker.text = "O F A   //   T E L E M E T R Y   L O S T"
+		_result_title.text = "信号丢失"
+		_result_title.add_theme_color_override("font_color", RED)
+		_result_subtitle.text = "KESTREL-IX 的信标在碎石带内熄灭。中继站没有收到你的靠港信号。"
+		_result_note.text = "提示：先打掉护盾较薄的掠袭者，利用加力脱离交叉火力，再回头咬住落单目标。"
+		_result_retry.text = "重新出击   [ R ]"
+	var accuracy: float = 0.0
+	if int(stats.get("shots_fired", 0)) > 0:
+		accuracy = float(stats.get("shots_hit", 0)) / float(stats.get("shots_fired", 1)) * 100.0
+	_result_stats.text = "击毁 %d / %d     命中率 %02d%%     航时 %s\n账户余额 %s CR     导弹发射 %d" % [
+		int(stats.get("kills", 0)), int(stats.get("kill_goal", 5)), int(roundf(accuracy)),
+		_format_time(float(stats.get("mission_time", 0.0))), _format_number(int(stats.get("credits", 0))),
+		_stats_missiles_fired(stats)
+	]
+	_result_note.add_theme_font_override("font", view.font_ui)
+
+
+func _stats_missiles_fired(stats: Dictionary) -> int:
+	return int(stats.get("missiles_fired", 0))
+
+
+func _format_time(seconds: float) -> String:
+	var total: int = maxi(0, int(seconds))
+	return "%02d:%02d" % [total / 60, total % 60]
+
+
+func _format_number(value: int) -> String:
+	var raw: String = str(maxi(0, value))
+	var output: String = ""
+	while raw.length() > 3:
+		output = "," + raw.substr(raw.length() - 3) + output
+		raw = raw.substr(0, raw.length() - 3)
+	return raw + output

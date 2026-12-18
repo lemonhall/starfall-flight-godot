@@ -1,0 +1,648 @@
+class_name HudView
+extends Control
+## Vector-drawn flight HUD. A single Control paints every readout so the HUD
+## resolution-independent and has no image assets to go missing on import.
+
+var game: Node
+var font_ui: SystemFont
+var font_bold: SystemFont
+var font_mono: SystemFont
+var font_display: SystemFont
+
+const CYAN := Color("#73e9ff")
+const CYAN_SOFT := Color("#3a9fb8")
+const AMBER := Color("#ffb454")
+const AMBER_HOT := Color("#ff7a36")
+const GREEN := Color("#8af7c7")
+const RED := Color("#ff5b4c")
+const WHITE := Color("#edf7ff")
+const MUTED := Color("#7f9bb2")
+const DEEP := Color("#07111f")
+const PANEL := Color(0.018, 0.037, 0.066, 0.8)
+const PANEL_LINE := Color(0.35, 0.72, 0.86, 0.25)
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	font_ui = _system_font(["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC"], 450)
+	font_bold = _system_font(["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC"], 700)
+	font_mono = _system_font(["Bahnschrift", "Cascadia Mono", "Consolas", "Microsoft YaHei UI"], 500)
+	font_display = _system_font(["Bahnschrift", "Microsoft YaHei UI", "Noto Sans CJK SC"], 700)
+	set_process(true)
+
+
+func _system_font(names: Array[String], weight: int) -> SystemFont:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(names)
+	font.font_weight = weight
+	font.allow_system_fallback = true
+	font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	font.hinting = TextServer.HINTING_LIGHT
+	return font
+
+
+func _process(_delta: float) -> void:
+	if is_visible_in_tree():
+		queue_redraw()
+
+
+func _draw() -> void:
+	if game == null:
+		return
+	var state: String = game.state
+	if state == "title":
+		_draw_title_backdrop()
+		if game.help_open:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.015, 0.03, 0.58))
+		return
+	if state == "paused" or state == "dead" or state == "victory":
+		_draw_hud(false)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.015, 0.03, 0.63))
+		return
+	_draw_hud()
+
+
+func _text(
+		pos: Vector2,
+		text: String,
+		font_size: int,
+		color: Color,
+		font: Font = null,
+		alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT,
+		width: float = -1.0,
+		outlined: bool = false,
+		outline_size: int = 4
+) -> void:
+	var use_font: Font = font_ui if font == null else font
+	if outlined:
+		draw_string_outline(use_font, pos, text, alignment, width, font_size, outline_size, Color(0.008, 0.02, 0.045, 0.9))
+	draw_string(use_font, pos, text, alignment, width, font_size, color)
+
+
+func _draw_title_backdrop() -> void:
+	var w: float = size.x
+	var h: float = size.y
+	# A left-to-right ink fade protects the title without covering the ship.
+	var left_edge: float = 0.0
+	var fade_edge: float = w * 0.66
+	draw_polygon(
+		PackedVector2Array([Vector2(0, 0), Vector2(fade_edge, 0), Vector2(fade_edge, h), Vector2(0, h)]),
+		PackedColorArray([Color(0.012, 0.025, 0.055, 0.97), Color(0.012, 0.025, 0.055, 0.0), Color(0.012, 0.025, 0.055, 0.0), Color(0.012, 0.025, 0.055, 0.97)])
+	)
+	# Fine grid rules on the text side give the layout a technical drawing feel.
+	for i: int in 9:
+		var y: float = 64.0 + float(i) * 100.0
+		draw_line(Vector2(48.0, y), Vector2(w * 0.58, y), Color(0.39, 0.7, 0.9, 0.035), 1.0)
+	draw_line(Vector2(64, 88), Vector2(64, h - 62), Color(AMBER, 0.48), 2.0)
+	draw_line(Vector2(64, 88), Vector2(64 + 100, 88), AMBER, 2.0)
+	draw_line(Vector2(64, h - 62), Vector2(64 + 58, h - 62), AMBER, 2.0)
+
+	_text(Vector2(94, 116), "O R B I T A L   F R E I G H T   A U T H O R I T Y", 15, CYAN, font_mono)
+	_text(Vector2(94, 144), "FLIGHT PERMIT 07  /  OUTER RIM SECTOR", 13, Color(MUTED, 0.9), font_mono)
+
+	# Title shadow then face.
+	var title_pos := Vector2(86, 286)
+	_text(title_pos + Vector2(5, 6), "STARFALL", 152, Color(0, 0, 0, 0.5), font_display)
+	_text(title_pos, "STARFALL", 152, Color("#f3fbff"), font_display)
+	draw_line(Vector2(96, 323), Vector2(788, 323), Color(CYAN, 0.5), 1.5)
+	draw_line(Vector2(96, 323), Vector2(250, 323), CYAN, 3.0)
+	_text(Vector2(96, 380), "星 陨 航 线", 38, AMBER, font_bold)
+	_text(Vector2(98, 410), "FREELANCE FLIGHT PROTOCOL  //  自由飞行协议", 15, Color(CYAN_SOFT, 0.95), font_mono)
+
+	_text(Vector2(96, 478), "驾驶 KESTREL-IX 穿过碎石带，清除掠夺者，", 20, Color("#c8d8e6"), font_ui)
+	_text(Vector2(96, 510), "再活着回到开普勒-7 中继站。", 20, Color("#c8d8e6"), font_ui)
+	_text(Vector2(96, 560), "鼠标指向哪里，机头就追向哪里；压坡度、加减油门、靠港结算。", 15, Color(MUTED), font_ui)
+
+	# Right-side flight-plan card sits over the far edge, away from the ship.
+	var card_rect := Rect2(w - 256, h - 242, 200, 142)
+	draw_rect(card_rect, Color(0.015, 0.035, 0.064, 0.66))
+	draw_rect(card_rect, Color(CYAN, 0.25), false, 1.0)
+	draw_line(card_rect.position + Vector2(0, 28), card_rect.position + Vector2(card_rect.size.x, 28), Color(CYAN, 0.22), 1.0)
+	_text(card_rect.position + Vector2(14, 20), "TRIAL FLIGHT MANIFEST", 11, CYAN, font_mono)
+	_text(card_rect.position + Vector2(14, 55), "01", 25, WHITE, font_display)
+	_text(card_rect.position + Vector2(55, 55), "中继站", 15, MUTED, font_ui)
+	_text(card_rect.position + Vector2(14, 87), "05", 25, AMBER, font_display)
+	_text(card_rect.position + Vector2(55, 87), "掠夺者", 15, MUTED, font_ui)
+	_text(card_rect.position + Vector2(14, 119), "∞", 25, CYAN, font_display)
+	_text(card_rect.position + Vector2(55, 119), "自由航向", 15, MUTED, font_ui)
+
+	_text(Vector2(94, h - 38), "GODOT 4.6  //  PORTABLE FLIGHT PROTOTYPE  //  BUILD 1.0", 12, Color(CYAN_SOFT, 0.8), font_mono)
+	# Crosshair registration marks in the open space between title and card.
+	var rcx: float = w - 308.0
+	var rcy: float = 88.0
+	draw_arc(Vector2(rcx, rcy), 20.0, 0.0, TAU, 32, Color(CYAN, 0.45), 1.2, true)
+	draw_line(Vector2(rcx - 33, rcy), Vector2(rcx - 9, rcy), Color(CYAN, 0.5), 1.2)
+	draw_line(Vector2(rcx + 9, rcy), Vector2(rcx + 33, rcy), Color(CYAN, 0.5), 1.2)
+	draw_line(Vector2(rcx, rcy - 33), Vector2(rcx, rcy - 9), Color(CYAN, 0.5), 1.2)
+	draw_line(Vector2(rcx, rcy + 9), Vector2(rcx, rcy + 33), Color(CYAN, 0.5), 1.2)
+	_text(Vector2(rcx + 42, rcy + 4), "KEPLER-7  /  INBOUND", 12, Color(CYAN, 0.75), font_mono)
+
+
+func _draw_hud(show_transit_prompt: bool = true) -> void:
+	if game == null or game.player == null:
+		return
+	var w: float = size.x
+	var h: float = size.y
+	var player: PlayerShip = game.player
+	_draw_damage_vignette(player, w, h)
+	_draw_mission_panel(w, h)
+	_draw_compass(player, w)
+	_draw_credits(w)
+	_draw_notices(w)
+	_draw_reticles(player, w, h)
+	_draw_radar(player, w, h)
+	_draw_player_status(player, w, h)
+	_draw_throttle(player, w, h)
+	_draw_station_marker(player, w, h)
+	if show_transit_prompt:
+		_draw_dock_prompt(player, w, h)
+
+
+func _draw_damage_vignette(player: PlayerShip, w: float, h: float) -> void:
+	var low_hull: float = clampf(1.0 - player.hull / 38.0, 0.0, 1.0)
+	var hit: float = clampf(float(game.damage_flash), 0.0, 1.0)
+	var pulse: float = 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.008)
+	var strength: float = clampf(hit * 0.34 + low_hull * 0.24 * pulse, 0.0, 0.52)
+	if strength <= 0.002:
+		return
+	for i: int in 4:
+		var inset: float = float(i) * 4.0
+		var c: Color = Color(1.0, 0.13, 0.08, strength * (1.0 - float(i) / 4.0) * 0.42)
+		draw_rect(Rect2(inset, inset, w - inset * 2.0, 6.0), c)
+		draw_rect(Rect2(inset, h - inset - 6.0, w - inset * 2.0, 6.0), c)
+		draw_rect(Rect2(inset, inset, 6.0, h - inset * 2.0), c)
+		draw_rect(Rect2(w - inset - 6.0, inset, 6.0, h - inset * 2.0), c)
+	if player.afterburning and player.alive:
+		# A handful of radial streaks sell the speed without hiding the scene.
+		var center := Vector2(w * 0.5, h * 0.46)
+		for i: int in 26:
+			var angle: float = float(i) * 2.399 + floorf(Time.get_ticks_msec() * 0.026 + float(i) * 0.71) * 0.13
+			var direction := Vector2(cos(angle), sin(angle) * 0.68)
+			var start_r: float = minf(w, h) * (0.46 + 0.08 * sin(float(i) * 4.3))
+			var length: float = 36.0 + 44.0 * absf(sin(float(i) * 2.1 + Time.get_ticks_msec() * 0.013))
+			draw_line(center + direction * start_r, center + direction * (start_r + length), Color(0.6, 0.87, 1.0, 0.16), 1.5, true)
+
+
+func _draw_mission_panel(w: float, _h: float) -> void:
+	var origin := Vector2(40, 34)
+	draw_rect(Rect2(origin, Vector2(416, 116)), PANEL)
+	draw_rect(Rect2(origin, Vector2(3, 116)), AMBER)
+	draw_line(origin + Vector2(3, 0), origin + Vector2(416, 0), Color(PANEL_LINE, 0.75), 1.0)
+	_text(origin + Vector2(18, 23), "O F A  //  C O N T R A C T  0 1", 12, CYAN, font_mono)
+	_text(origin + Vector2(18, 52), "碎星带清剿", 25, WHITE, font_bold)
+	var kills: int = game.kills
+	var goal: int = game.kill_goal
+	_text(origin + Vector2(18, 79), "掠 夺 者 已 清 除", 13, MUTED, font_ui)
+	# Segmented kill tally.
+	var tally_x: float = origin.x + 162.0
+	for i: int in goal:
+		var filled: bool = i < kills
+		var pips_rect := Rect2(tally_x + float(i) * 24.0, origin.y + 68.0, 17.0, 10.0)
+		draw_rect(pips_rect, AMBER if filled else Color(0.35, 0.52, 0.65, 0.25))
+		if filled:
+			draw_line(pips_rect.position + Vector2(3, 5), pips_rect.position + Vector2(7, 9), Color("#1b2530"), 2.0)
+			draw_line(pips_rect.position + Vector2(7, 9), pips_rect.position + Vector2(14, 2), Color("#1b2530"), 2.0)
+	_text(origin + Vector2(346, 79), "%d / %d" % [kills, goal], 16, AMBER, font_mono)
+	var objective_text: String = "清除掠夺者编队，夺回碎石带航道" if kills < goal else "返回开普勒-7 中继站，按 E 靠港"
+	_text(origin + Vector2(18, 103), objective_text, 14, AMBER if kills >= goal else Color("#c4d9e8"), font_ui)
+
+
+func _draw_compass(player: PlayerShip, w: float) -> void:
+	var cx: float = w * 0.5
+	var top: float = 36.0
+	var half_width: float = 280.0
+	var visible_degrees: float = 112.0
+	var pixels_per_degree: float = half_width * 2.0 / visible_degrees
+	var forward: Vector3 = player.get_forward()
+	var heading_deg: float = rad_to_deg(atan2(forward.x, -forward.z))
+	draw_line(Vector2(cx - half_width, top + 28.0), Vector2(cx + half_width, top + 28.0), Color(CYAN, 0.27), 1.0)
+	draw_line(Vector2(cx - half_width, top + 28.0), Vector2(cx - half_width + 40.0, top + 28.0), Color(CYAN, 0.0), 1.0)
+	for tick_degrees: int in range(0, 360, 15):
+		var delta_degrees: float = wrapf(float(tick_degrees) - heading_deg, -180.0, 180.0)
+		if absf(delta_degrees) > visible_degrees * 0.5:
+			continue
+		var x: float = cx + delta_degrees * pixels_per_degree
+		var fade: float = 1.0 - absf(delta_degrees) / (visible_degrees * 0.5)
+		fade = clampf(fade * 1.5, 0.0, 1.0)
+		var major: bool = tick_degrees % 45 == 0
+		draw_line(Vector2(x, top + (16.0 if major else 23.0)), Vector2(x, top + 30.0), Color(CYAN, (0.76 if major else 0.36) * fade), 1.5 if major else 1.0)
+		if major:
+			var label: String = str(tick_degrees)
+			if tick_degrees == 0:
+				label = "N"
+			elif tick_degrees == 90:
+				label = "E"
+			elif tick_degrees == 180:
+				label = "S"
+			elif tick_degrees == 270:
+				label = "W"
+			_text(Vector2(x - 24.0, top + 8.0), label, 14, Color(CYAN if label.length() == 1 else MUTED, fade), font_mono, HORIZONTAL_ALIGNMENT_CENTER, 48.0)
+	# Center notch.
+	draw_colored_polygon(PackedVector2Array([Vector2(cx, top + 35.0), Vector2(cx - 5.0, top + 44.0), Vector2(cx + 5.0, top + 44.0)]), CYAN)
+	_text(Vector2(cx - 68.0, top + 63.0), "HDG  %03d°" % int(roundf(wrapf(heading_deg, 0.0, 360.0))), 14, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 136.0, true)
+
+	# Bearing pips for station and locked target share the compass datum.
+	var flat_forward: Vector3 = Vector3(forward.x, 0.0, forward.z)
+	if flat_forward.length_squared() < 0.001:
+		return
+	flat_forward = flat_forward.normalized()
+	var flat_right: Vector3 = flat_forward.cross(Vector3.UP).normalized()
+	var station_offset: Vector3 = game.station.global_position - player.global_position
+	var station_bearing: float = rad_to_deg(atan2(station_offset.dot(flat_right), station_offset.dot(flat_forward)))
+	var station_x: float = cx + clampf(station_bearing, -54.0, 54.0) * pixels_per_degree
+	if absf(station_bearing) <= 54.0:
+		_draw_diamond(Vector2(station_x, top + 39.0), 4.5, CYAN)
+	var target = game.target
+	if target != null and target.alive:
+		var target_offset: Vector3 = target.global_position - player.global_position
+		var target_bearing: float = rad_to_deg(atan2(target_offset.dot(flat_right), target_offset.dot(flat_forward)))
+		if absf(target_bearing) <= 54.0:
+			var target_x: float = cx + target_bearing * pixels_per_degree
+			draw_colored_polygon(PackedVector2Array([Vector2(target_x, top + 34.0), Vector2(target_x + 5.0, top + 40.0), Vector2(target_x - 5.0, top + 40.0)]), AMBER)
+
+
+func _draw_credits(w: float) -> void:
+	var right: float = w - 42.0
+	_text(Vector2(right - 286.0, 52.0), "CREDITS  //  账户余额", 12, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true)
+	_text(Vector2(right - 286.0, 96.0), "%s" % _format_number(int(game.credits)), 44, AMBER, font_display, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true, 5)
+	draw_line(Vector2(right - 286.0, 108.0), Vector2(right, 108.0), Color(PANEL_LINE, 0.85), 1.0)
+	_text(Vector2(right - 286.0, 130.0), "追踪导弹  %d / %d" % [game.missiles, game.max_missiles], 14, WHITE, font_ui, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true)
+	_text(Vector2(right - 286.0, 152.0), "航时  %s   //   TAB 切换目标" % _format_time(float(game.mission_time)), 13, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true)
+
+
+func _draw_notices(w: float) -> void:
+	var y: float = 190.0
+	for notice: Dictionary in game.notices:
+		var ttl: float = float(notice.ttl)
+		var total: float = float(notice.get("total", 3.5))
+		var alpha: float = clampf(ttl / 0.55, 0.0, 1.0) * clampf((total - ttl) / 0.2, 0.0, 1.0)
+		var color: Color = notice.color
+		var line_text: String = notice.text
+		# Tiny accent pip to the right of right-aligned notice text.
+		var text_width: float = font_mono.get_string_size(line_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15).x
+		draw_rect(Rect2(w - 42.0 - text_width - 14.0, y - 11.0, 5.0, 5.0), Color(color, alpha))
+		_text(Vector2(w - 42.0 - 360.0, y), line_text, 15, Color(color, alpha), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 360.0, true)
+		y += 27.0
+
+
+func _draw_reticles(player: PlayerShip, w: float, h: float) -> void:
+	var mouse: Vector2 = game.effective_mouse_position()
+	var camera: Camera3D = player.camera
+	if camera == null:
+		return
+	var weapon_ratio: float = clampf(player.weapon_energy / PlayerShip.MAX_WEAPON_ENERGY, 0.0, 1.0)
+	# Mouse steering cursor: four broken arcs plus a centre dot and ticks.
+	var reticle_color: Color = CYAN if weapon_ratio > 0.15 else AMBER
+	draw_arc(mouse, 17.0, deg_to_rad(-76.0), deg_to_rad(-14.0), 7, reticle_color, 2.0, true)
+	draw_arc(mouse, 17.0, deg_to_rad(14.0), deg_to_rad(76.0), 7, reticle_color, 2.0, true)
+	draw_arc(mouse, 17.0, deg_to_rad(104.0), deg_to_rad(166.0), 7, reticle_color, 2.0, true)
+	draw_arc(mouse, 17.0, deg_to_rad(194.0), deg_to_rad(256.0), 7, reticle_color, 2.0, true)
+	draw_circle(mouse, 2.0, reticle_color)
+	for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		draw_line(mouse + direction * 22.0, mouse + direction * 28.0, reticle_color, 2.0, true)
+	# Weapon capacitor fills a thin arc around the steering cursor.
+	draw_arc(mouse, 25.0, -PI * 0.5, -PI * 0.5 + TAU * weapon_ratio, 30, Color(CYAN, 0.56), 1.6, true)
+
+	# Actual gun bore. Can lag behind the steering cursor during a hard turn.
+	var boresight_world: Vector3 = player.global_position + player.get_forward() * 1000.0
+	if not camera.is_position_behind(boresight_world):
+		var boresight: Vector2 = camera.unproject_position(boresight_world)
+		if Rect2(Vector2.ZERO, Vector2(w, h)).grow(8.0).has_point(boresight):
+			draw_arc(boresight, 6.0, 0.0, TAU, 14, Color(WHITE, 0.72), 1.4, true)
+			draw_line(boresight + Vector2(-12, 0), boresight + Vector2(-4, 0), Color(WHITE, 0.62), 1.3, true)
+			draw_line(boresight + Vector2(4, 0), boresight + Vector2(12, 0), Color(WHITE, 0.62), 1.3, true)
+			draw_line(boresight + Vector2(0, -12), boresight + Vector2(0, -4), Color(WHITE, 0.62), 1.3, true)
+			draw_line(boresight + Vector2(0, 4), boresight + Vector2(0, 12), Color(WHITE, 0.62), 1.3, true)
+			if boresight.distance_to(mouse) > 72.0:
+				draw_circle(boresight, 1.7, WHITE)
+
+	var target = game.target
+	if target == null or not target.alive:
+		return
+	var target_pos: Vector3 = target.global_position
+	var distance: float = target_pos.distance_to(player.global_position)
+	if camera.is_position_behind(target_pos):
+		_draw_edge_arrow(target_pos, AMBER_HOT, target.callsign, w, h)
+		return
+	var screen_pos: Vector2 = camera.unproject_position(target_pos)
+	var focus_size: float = clampf(693.0 * float(target.collision_radius) / maxf(distance, 8.0) + 10.0, 19.0, 92.0)
+	if screen_pos.x < -30.0 or screen_pos.x > w + 30.0 or screen_pos.y < -30.0 or screen_pos.y > h + 30.0:
+		_draw_edge_arrow(target_pos, AMBER_HOT, target.callsign, w, h)
+		return
+	var lock_color: Color = AMBER if not target.is_ace else AMBER_HOT
+	_draw_corner_bracket(screen_pos, focus_size, lock_color, 2.1)
+	# Header above bracket: name then callsign on the right.
+	var header_y: float = screen_pos.y - focus_size - 25.0
+	_text(Vector2(screen_pos.x - 110.0, header_y), target.display_name, 16, lock_color, font_bold, HORIZONTAL_ALIGNMENT_CENTER, 220.0, true)
+	_text(Vector2(screen_pos.x - 110.0, header_y - 18.0), "%s   /   %03d m" % [target.callsign, int(roundf(distance))], 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 220.0, true)
+
+	# Shield and hull bars are anchored beneath the bracket.
+	var bar_width: float = maxf(focus_size * 2.35, 92.0)
+	var bar_x: float = screen_pos.x - bar_width * 0.5
+	var bar_y: float = screen_pos.y + focus_size + 9.0
+	_draw_bar(Rect2(bar_x, bar_y, bar_width, 4.0), target.shield / target.max_shield, CYAN, 1)
+	_draw_bar(Rect2(bar_x, bar_y + 7.0, bar_width, 5.0), target.hull / target.max_hull, RED, 1)
+	_text(Vector2(bar_x, bar_y + 25.0), "%d  %s" % [int(ceilf(target.get_total_hp())), _hp_caption(target)], 11, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_CENTER, bar_width, true)
+
+	# Intercept pip: where to steer so high-speed cannon bolts meet the target.
+	var lead: Vector3 = CombatMath.lead_position(player.global_position, target_pos, target.velocity, game.PLAYER_BOLT_SPEED)
+	if not camera.is_position_behind(lead):
+		var pip: Vector2 = camera.unproject_position(lead)
+		if Rect2(Vector2.ZERO, Vector2(w, h)).has_point(pip):
+			var on_target: bool = mouse.distance_to(pip) < 26.0
+			var pip_color: Color = GREEN if on_target else Color(AMBER, 0.92)
+			_draw_diamond(pip, 5.0, pip_color, false)
+			draw_line(pip + Vector2(-9, 0), pip + Vector2(-4, 0), pip_color, 1.5, true)
+			draw_line(pip + Vector2(4, 0), pip + Vector2(9, 0), pip_color, 1.5, true)
+			draw_line(pip + Vector2(0, -9), pip + Vector2(0, -4), pip_color, 1.5, true)
+			draw_line(pip + Vector2(0, 4), pip + Vector2(0, 9), pip_color, 1.5, true)
+			if on_target and target.shield <= 0.0:
+				draw_arc(mouse, 23.0, -PI * 0.5, PI * 0.5, 16, GREEN, 1.5, true)
+
+
+func _hp_caption(target: RaiderShip) -> String:
+	if target.shield > 0.0:
+		return "护盾+船体"
+	return "船体"
+
+
+func _draw_corner_bracket(center: Vector2, half_size: float, color: Color, thickness: float) -> void:
+	var arm: float = clampf(half_size * 0.34, 6.0, 17.0)
+	var left: float = center.x - half_size
+	var right: float = center.x + half_size
+	var top: float = center.y - half_size
+	var bottom: float = center.y + half_size
+	draw_line(Vector2(left, top), Vector2(left + arm, top), color, thickness, true)
+	draw_line(Vector2(left, top), Vector2(left, top + arm), color, thickness, true)
+	draw_line(Vector2(right, top), Vector2(right - arm, top), color, thickness, true)
+	draw_line(Vector2(right, top), Vector2(right, top + arm), color, thickness, true)
+	draw_line(Vector2(left, bottom), Vector2(left + arm, bottom), color, thickness, true)
+	draw_line(Vector2(left, bottom), Vector2(left, bottom - arm), color, thickness, true)
+	draw_line(Vector2(right, bottom), Vector2(right - arm, bottom), color, thickness, true)
+	draw_line(Vector2(right, bottom), Vector2(right, bottom - arm), color, thickness, true)
+
+
+func _draw_diamond(center: Vector2, half_size: float, color: Color, filled: bool = true) -> void:
+	var points := PackedVector2Array([
+		center + Vector2(0, -half_size), center + Vector2(half_size, 0),
+		center + Vector2(0, half_size), center + Vector2(-half_size, 0),
+	])
+	if filled:
+		draw_colored_polygon(points, color)
+	else:
+		points.append(points[0])
+		draw_polyline(points, color, 1.5, true)
+
+
+func _edge_direction(world_position: Vector3, camera: Camera3D) -> Vector2:
+	var p: Vector2
+	if camera.is_position_behind(world_position):
+		var local: Vector3 = camera.global_basis.inverse() * (world_position - camera.global_position)
+		p = Vector2(local.x, -local.y)
+	else:
+		p = camera.unproject_position(world_position) - size * 0.5
+	if p.length_squared() < 0.001:
+		return Vector2(0, 1)
+	return p.normalized()
+
+
+func _edge_point(direction: Vector2, w: float, h: float, margin: float = 94.0) -> Vector2:
+	var center := Vector2(w * 0.5, h * 0.5)
+	var tx: float = 100000.0
+	var ty: float = 100000.0
+	if absf(direction.x) > 0.001:
+		tx = (w * 0.5 - margin) / absf(direction.x)
+	if absf(direction.y) > 0.001:
+		ty = (h * 0.5 - margin - 14.0) / absf(direction.y)
+	return center + direction * minf(tx, ty)
+
+
+func _draw_edge_arrow(world_position: Vector3, color: Color, label: String, w: float, h: float) -> void:
+	var target = game.target
+	if target == null:
+		return
+	var camera: Camera3D = game.player.camera
+	var direction: Vector2 = _edge_direction(world_position, camera)
+	var edge: Vector2 = _edge_point(direction, w, h)
+	var perpendicular := Vector2(-direction.y, direction.x)
+	var tip: Vector2 = edge + direction * 13.0
+	var base: Vector2 = edge - direction * 10.0
+	draw_colored_polygon(PackedVector2Array([tip, base + perpendicular * 8.0, base - perpendicular * 8.0]), color)
+	var caption_pos: Vector2 = edge - direction * 30.0 - perpendicular * 0.0
+	_text(Vector2(caption_pos.x - 84.0, caption_pos.y + 5.0), label, 13, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 168.0, true)
+
+
+func _draw_radar(player: PlayerShip, w: float, h: float) -> void:
+	var center := Vector2(w * 0.5, h - 108.0)
+	var radius: float = 78.0
+	var radar_range: float = 520.0
+	draw_circle(center, radius + 5.0, Color(0.012, 0.03, 0.055, 0.72))
+	draw_circle(center, radius, Color(0.04, 0.105, 0.16, 0.36))
+	for ring_ratio: float in [0.34, 0.67, 1.0]:
+		draw_arc(center, radius * ring_ratio, 0.0, TAU, 56, Color(CYAN, 0.3 if ring_ratio < 1.0 else 0.65), 1.25, true)
+	draw_line(center + Vector2(-radius, 0), center + Vector2(radius, 0), Color(CYAN, 0.15), 1.0)
+	draw_line(center + Vector2(0, -radius), center + Vector2(0, radius), Color(CYAN, 0.15), 1.0)
+	# A very faint sweep wedge behind the contacts.
+	var sweep_angle: float = fmod(Time.get_ticks_msec() * 0.00048, TAU)
+	for i: int in 8:
+		var a: float = sweep_angle - float(i) * 0.055
+		draw_line(center, center + Vector2(cos(a), sin(a)) * radius, Color(CYAN, 0.06 * (1.0 - float(i) / 8.0)), 2.0)
+	draw_arc(center, radius + 1.5, deg_to_rad(-135.0), deg_to_rad(-45.0), 20, CYAN, 2.0, true)
+	draw_arc(center, radius + 1.5, deg_to_rad(45.0), deg_to_rad(135.0), 20, CYAN, 2.0, true)
+	for i: int in 12:
+		var angle: float = TAU * float(i) / 12.0
+		var dir := Vector2(cos(angle), sin(angle))
+		draw_line(center + dir * (radius + 2.0), center + dir * (radius + (6.0 if i % 3 == 0 else 3.5)), Color(CYAN, 0.7), 1.2, true)
+	_text(Vector2(center.x - 112.0, center.y - radius - 12.0), "RADAR  //  520 m", 11, Color(CYAN, 0.9), font_mono, HORIZONTAL_ALIGNMENT_CENTER, 224.0, true)
+
+	var forward: Vector3 = player.get_forward()
+	forward.y = 0.0
+	if forward.length_squared() < 0.001:
+		forward = Vector3.FORWARD
+	forward = forward.normalized()
+	var right: Vector3 = forward.cross(Vector3.UP).normalized()
+	var scale: float = radius / radar_range
+
+	# Nearby asteroid cross-section as grey grains.
+	for obstacle: Dictionary in game.asteroid_field.obstacles:
+		var offset: Vector3 = obstacle.position - player.global_position
+		var local := Vector2(offset.dot(right), -offset.dot(forward)) * scale
+		if local.length() <= radius - 4.0:
+			var dot_radius: float = clampf(float(obstacle.get("visual_radius", 4.0)) * 0.08, 0.8, 2.6)
+			draw_circle(center + local, dot_radius, Color(0.62, 0.72, 0.8, 0.34))
+
+	# Station diamond.
+	var station_offset: Vector3 = game.station.global_position - player.global_position
+	var station_local := Vector2(station_offset.dot(right), -station_offset.dot(forward)) * scale
+	var station_clamped: bool = station_local.length() > radius - 8.0
+	if station_clamped:
+		station_local = station_local.normalized() * (radius - 8.0)
+	_draw_diamond(center + station_local, 4.8, CYAN if not station_clamped else Color(CYAN, 0.7), not station_clamped)
+	if not station_clamped:
+		draw_arc(center + station_local, 7.5, 0.0, TAU, 12, Color(CYAN, 0.55), 1.0, true)
+
+	# Raider contacts: small heading triangles. Clamp off-range contacts to the rim.
+	for enemy: RaiderShip in game.enemies:
+		if not enemy.alive:
+			continue
+		var offset: Vector3 = enemy.global_position - player.global_position
+		var local := Vector2(offset.dot(right), -offset.dot(forward)) * scale
+		var clamped: bool = local.length() > radius - 9.0
+		if clamped:
+			local = local.normalized() * (radius - 9.0)
+		var e_forward: Vector3 = enemy.get_forward()
+		e_forward.y = 0.0
+		var rel_angle: float = atan2(e_forward.dot(right), e_forward.dot(forward)) if e_forward.length_squared() > 0.001 else 0.0
+		_draw_radar_triangle(center + local, 5.8 if enemy.is_ace else 4.5, rel_angle, RED if not enemy.is_ace else AMBER_HOT, clamped)
+		if enemy == game.target:
+			draw_arc(center + local, 9.5, 0.0, TAU, 16, AMBER, 1.5, true)
+
+	# Player chevron at the centre.
+	draw_colored_polygon(PackedVector2Array([
+		center + Vector2(0, -9), center + Vector2(6, 6), center + Vector2(0, 3), center + Vector2(-6, 6),
+	]), CYAN)
+	_text(Vector2(center.x - 150.0, center.y + radius + 23.0), "前向", 11, Color(MUTED, 0.9), font_mono, HORIZONTAL_ALIGNMENT_LEFT, 60.0, true)
+	_text(Vector2(center.x + 120.0, center.y + radius + 23.0), "近地扫描", 11, Color(MUTED, 0.8), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 70.0, true)
+
+
+func _draw_radar_triangle(center: Vector2, half: float, angle: float, color: Color, outline_only: bool) -> void:
+	var raw := PackedVector2Array([Vector2(0, -half * 1.35), Vector2(half, half), Vector2(0, half * 0.45), Vector2(-half, half)])
+	var points := PackedVector2Array()
+	for p: Vector2 in raw:
+		points.append(center + p.rotated(angle))
+	if outline_only:
+		points.append(points[0])
+		draw_polyline(points, color, 1.3, true)
+	else:
+		draw_colored_polygon(points, color)
+
+
+func _draw_player_status(player: PlayerShip, _w: float, h: float) -> void:
+	var origin := Vector2(42.0, h - 154.0)
+	draw_rect(Rect2(origin, Vector2(326.0, 118.0)), PANEL)
+	draw_rect(Rect2(origin, Vector2(326, 2)), Color(PANEL_LINE, 0.65))
+	_text(origin + Vector2(16, 24), "KESTREL-IX", 15, WHITE, font_display)
+	_text(origin + Vector2(124, 24), "//  护航截击机", 12, MUTED, font_ui)
+	_text(origin + Vector2(252, 24), "SYS", 12, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 58.0)
+	var bar_left: float = origin.x + 16.0
+	var bar_width: float = 294.0
+	# Shield
+	_text(Vector2(bar_left, origin.y + 49.0), "护盾  SHIELD", 12, Color(CYAN_SOFT, 1.0), font_ui)
+	_text(Vector2(bar_left, origin.y + 49.0), "%03d" % int(ceilf(player.shield)), 14, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_draw_bar(Rect2(bar_left, origin.y + 56.0, bar_width, 7.0), player.shield / PlayerShip.MAX_SHIELD, CYAN, 16)
+	# Hull
+	var hull_ratio: float = player.hull / PlayerShip.MAX_HULL
+	var hull_color: Color = GREEN if hull_ratio > 0.5 else (AMBER if hull_ratio > 0.25 else RED)
+	_text(Vector2(bar_left, origin.y + 81.0), "船体  HULL", 12, Color(GREEN if hull_ratio > 0.5 else AMBER, 1.0), font_ui)
+	_text(Vector2(bar_left, origin.y + 81.0), "%03d" % int(ceilf(player.hull)), 14, hull_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_draw_bar(Rect2(bar_left, origin.y + 88.0, bar_width, 7.0), hull_ratio, hull_color, 16)
+	# Boost
+	_text(Vector2(bar_left, origin.y + 107.0), "加力  BOOST", 11, Color(AMBER, 0.95), font_ui)
+	_text(Vector2(bar_left, origin.y + 107.0), "%03d%%" % int(roundf(player.boost)), 12, AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_draw_bar(Rect2(bar_left, origin.y + 111.0, bar_width, 3.0), player.boost / PlayerShip.MAX_BOOST, AMBER, 1)
+
+
+func _draw_throttle(player: PlayerShip, w: float, h: float) -> void:
+	var right: float = w - 42.0
+	var bar_left: float = right - 322.0
+	var base_y: float = h - 54.0
+	draw_rect(Rect2(bar_left - 14.0, h - 162.0, 336.0, 126.0), PANEL)
+	draw_rect(Rect2(bar_left - 14.0, h - 162.0, 336.0, 2.0), Color(PANEL_LINE, 0.65))
+	_text(Vector2(bar_left, h - 135.0), "速度  VELOCITY", 12, CYAN_SOFT, font_ui)
+	var speed: float = player.get_speed()
+	_text(Vector2(bar_left, h - 77.0), "%03d" % int(roundf(speed)), 58, WHITE if not player.afterburning else Color("#bbf4ff"), font_display, HORIZONTAL_ALIGNMENT_RIGHT, 225.0, true, 4)
+	_text(Vector2(right - 76.0, h - 83.0), "m/s", 16, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 74.0)
+	_text(Vector2(bar_left, h - 50.0), "油门  THROTTLE", 11, MUTED, font_ui)
+	_text(Vector2(bar_left, h - 50.0), "%03d%%" % int(roundf(player.flight.throttle * 100.0)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 322.0)
+	_draw_bar(Rect2(bar_left, base_y - 13.0, 322.0, 5.0), player.flight.throttle, CYAN, 20)
+	# Throttle gate ticks.
+	for i: int in 5:
+		var tick_x: float = bar_left + 322.0 * float(i) / 4.0
+		draw_line(Vector2(tick_x, base_y - 6.0), Vector2(tick_x, base_y - 2.0), Color(CYAN, 0.45), 1.0)
+	if player.afterburning:
+		_text(Vector2(bar_left + 136.0, h - 78.0), "AFTERBURN", 12, AMBER, font_mono, HORIZONTAL_ALIGNMENT_LEFT, 150.0, true)
+
+
+func _draw_station_marker(player: PlayerShip, w: float, h: float) -> void:
+	var station_pos: Vector3 = game.station.global_position
+	var camera: Camera3D = player.camera
+	var distance: float = player.global_position.distance_to(station_pos)
+	if distance < 70.0:
+		return
+	var color: Color = AMBER if game.kills >= game.kill_goal else CYAN
+	var pulse: float = 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.004)
+	if camera.is_position_behind(station_pos):
+		_draw_station_edge(station_pos, color, distance, w, h)
+		return
+	var point: Vector2 = camera.unproject_position(station_pos)
+	if point.x < 36.0 or point.x > w - 36.0 or point.y < 150.0 or point.y > h - 145.0:
+		_draw_station_edge(station_pos, color, distance, w, h)
+		return
+	_draw_diamond(point, 8.0 + pulse * 2.0, Color(color, 0.95), false)
+	draw_arc(point, 15.0, 0.0, TAU, 20, Color(color, 0.35), 1.0, true)
+	_text(Vector2(point.x - 90.0, point.y - 19.0), "KEPLER-7  中继站", 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 180.0, true)
+	_text(Vector2(point.x - 80.0, point.y + 31.0), "%03d m" % int(roundf(distance)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 160.0, true)
+
+
+func _draw_station_edge(world_position: Vector3, color: Color, distance: float, w: float, h: float) -> void:
+	var camera: Camera3D = game.player.camera
+	var direction: Vector2 = _edge_direction(world_position, camera)
+	var edge: Vector2 = _edge_point(direction, w, h, 118.0)
+	# Do not place a station arrow on top of the compass or radar.
+	if edge.y < 112.0:
+		edge.y = 112.0
+	var perpendicular := Vector2(-direction.y, direction.x)
+	_draw_diamond(edge, 7.0, color, false)
+	draw_line(edge, edge + direction * 14.0, color, 2.0, true)
+	var label_pos: Vector2 = edge - direction * 14.0 - perpendicular * 20.0
+	_text(Vector2(label_pos.x - 120.0, label_pos.y + 4.0), "KEPLER-7  //  %03d m" % int(roundf(distance)), 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 240.0, true)
+
+
+func _draw_dock_prompt(player: PlayerShip, _w: float, h: float) -> void:
+	var distance: float = player.global_position.distance_to(game.station.global_position)
+	var in_zone: bool = distance <= RelayStation.DOCK_RADIUS
+	if not in_zone:
+		if game.kills >= game.kill_goal and distance < 300.0:
+			_text(Vector2(size.x * 0.5 - 180.0, h - 242.0), "已进入开普勒-7 进近航道  ·  距离靠港 %.0f m" % distance, 14, Color(AMBER, 0.9), font_ui, HORIZONTAL_ALIGNMENT_CENTER, 360.0, true)
+		return
+	var rect := Rect2(size.x * 0.5 - 186.0, h - 252.0, 372.0, 49.0)
+	draw_rect(rect, Color(0.055, 0.045, 0.028, 0.88))
+	draw_rect(rect, Color(AMBER, 0.82), false, 1.5)
+	# Keycap.
+	var key_rect := Rect2(rect.position + Vector2(12.0, 10.0), Vector2(30.0, 28.0))
+	draw_rect(key_rect, AMBER)
+	_text(key_rect.position + Vector2(0, 21.0), "E", 18, DEEP, font_display, HORIZONTAL_ALIGNMENT_CENTER, 30.0)
+	var prompt: String = "靠港结算合同" if game.kills >= game.kill_goal else "靠港 · 修复船体并补充导弹"
+	_text(Vector2(rect.position.x + 54.0, rect.position.y + 31.0), prompt, 18, Color("#ffe8c4"), font_bold)
+
+
+func _draw_bar(rect: Rect2, ratio: float, color: Color, segments: int) -> void:
+	var clamped: float = clampf(ratio, 0.0, 1.0)
+	draw_rect(rect, Color(0.08, 0.16, 0.24, 0.9))
+	if clamped > 0.0:
+		draw_rect(Rect2(rect.position, Vector2(rect.size.x * clamped, rect.size.y)), color)
+		# Bright leading pixel and subtle top highlight.
+		if clamped > 0.025:
+			var lead_x: float = rect.position.x + rect.size.x * clamped
+			draw_line(Vector2(lead_x - 1.5, rect.position.y), Vector2(lead_x - 1.5, rect.end.y), Color(1, 1, 1, 0.75), 1.0)
+			draw_line(rect.position + Vector2(0, 0.5), rect.position + Vector2(rect.size.x * clamped, 0.5), Color(1, 1, 1, 0.22), 1.0)
+	if segments > 1:
+		for i: int in range(1, segments):
+			var x: float = rect.position.x + rect.size.x * float(i) / float(segments)
+			draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(DEEP, 0.72), 1.0)
+	draw_rect(rect, Color(color, 0.28), false, 1.0)
+
+
+func _format_time(seconds: float) -> String:
+	var total: int = maxi(0, int(seconds))
+	return "%02d:%02d" % [total / 60, total % 60]
+
+
+func _format_number(value: int) -> String:
+	var raw: String = str(maxi(0, value))
+	var output: String = ""
+	while raw.length() > 3:
+		output = "," + raw.substr(raw.length() - 3) + output
+		raw = raw.substr(0, raw.length() - 3)
+	return raw + output

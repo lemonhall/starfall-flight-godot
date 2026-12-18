@@ -1,0 +1,19 @@
+# Godot imports and editor caches
+.godot/
+*.translation
+
+# Local run logs and QA captures
+*.log
+screenshots/exported*
+screenshots/*.tmp
+screenshots/*.import
+
+# Exported builds and local Godot export output
+build/
+*.exe
+*.pck
+
+# Python / OS noise
+__pycache__/
+Thumbs.db
+.DS_Store

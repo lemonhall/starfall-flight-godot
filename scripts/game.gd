@@ -1,0 +1,1312 @@
+extends Node3D
+## STARFALL // 星陨航线 — game director.
+## Feather-light vertical slice built around the ported Freelancer-style
+## fly-by-wire controller: title → brawl → salvage → dock → debrief.
+
+const PLAYER_BOLT_SPEED: float = 620.0
+const ENEMY_BOLT_SPEED: float = 310.0
+const PLAYER_BOLT_DAMAGE: float = 11.0
+const PRIMARY_INTERVAL: float = 0.155
+const WEAPON_ENERGY_COST: float = 1.35
+const MISSILE_DAMAGE: float = 125.0
+const MAX_MISSILES: int = 4
+const CONTRACT_BONUS: int = 2500
+const START_CREDITS: int = 1200
+const PLAYFIELD_SOFT_RADIUS: float = 1100.0
+
+const COLOR_CYAN := Color("#73e9ff")
+const COLOR_AMBER := Color("#ffb454")
+const COLOR_GREEN := Color("#8af7c7")
+const COLOR_RED := Color("#ff5b4c")
+const COLOR_WHITE := Color("#edf7ff")
+const COLOR_MUTED := Color("#8ba9be")
+
+const SPAWN_POINTS: Array[Vector3] = [
+	Vector3(34.0, 22.0, -276.0),
+	Vector3(-104.0, 48.0, -338.0),
+	Vector3(142.0, -12.0, -388.0),
+	Vector3(-40.0, -42.0, -447.0),
+	Vector3(222.0, 72.0, -526.0),
+]
+const SPAWN_PHASES: Array[float] = [0.4, 1.75, 2.95, 4.1, 5.35]
+const STATION_POSITION := Vector3(-155.0, 42.0, -125.0)
+const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
+const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
+
+var state: String = "title"
+var help_open: bool = false
+var player: PlayerShip
+var enemies: Array[RaiderShip] = []
+var target: RaiderShip = null
+var asteroid_field: AsteroidField
+var station: RelayStation
+var camera_rig: FlightCameraRig
+var audio: AudioDirector
+var hud: GameHUD
+
+var kills: int = 0
+var kill_goal: int = 5
+var credits: int = START_CREDITS
+var mission_time: float = 0.0
+var missiles: int = MAX_MISSILES
+var max_missiles: int = MAX_MISSILES
+var shots_fired: int = 0
+var shots_hit: int = 0
+var missiles_fired: int = 0
+var pickups_collected: int = 0
+var notices: Array[Dictionary] = []
+var damage_flash: float = 0.0
+
+var _objective_return_announced: bool = false
+var _primary_cooldown: float = 0.0
+var _missile_cooldown: float = 0.0
+var _collision_cooldown: float = 0.0
+var _boundary_notice_cooldown: float = 0.0
+var _energy_notice_cooldown: float = 0.0
+var _primary_barrel: int = 0
+var _friendly_bolts: Array[Dictionary] = []
+var _enemy_bolts: Array[Dictionary] = []
+var _missiles: Array[Dictionary] = []
+var _pickups: Array[Dictionary] = []
+var _effects: Array[Dictionary] = []
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _fx_sphere_mesh: SphereMesh
+var _player_bolt_mesh: BoxMesh
+var _enemy_bolt_mesh: BoxMesh
+var _player_bolt_material: StandardMaterial3D
+var _enemy_bolt_material: StandardMaterial3D
+
+# Scripted screenshot / QA hooks. Normal play never sets these.
+var _capture_path: String = ""
+var _capture_mode: String = ""
+var _capture_auto_fire: bool = false
+var _hud_mouse_override_active: bool = false
+var _hud_mouse_override: Vector2 = Vector2.ZERO
+var _capture_active: bool = false
+
+
+func _ready() -> void:
+	_rng.seed = 20261218
+	_register_actions()
+	_build_environment()
+	_build_actors()
+	_add_audio_and_hud()
+	_parse_capture_args()
+	_enter_title()
+	if not _capture_path.is_empty():
+		call_deferred("_run_capture")
+
+
+func _register_actions() -> void:
+	_action_key("throttle_up", KEY_W)
+	_action_key("throttle_down", KEY_S)
+	_action_key("strafe_left", KEY_A)
+	_action_key("strafe_right", KEY_D)
+	_action_key("boost", KEY_SHIFT)
+	_action_key("fire_primary", KEY_SPACE)
+
+
+func _action_key(action: StringName, physical_key: Key) -> void:
+	if InputMap.has_action(action):
+		InputMap.erase_action(action)
+	InputMap.add_action(action)
+	var event := InputEventKey.new()
+	event.physical_keycode = physical_key
+	InputMap.action_add_event(action, event)
+
+
+# ---------------------------------------------------------------------------
+# World construction
+# ---------------------------------------------------------------------------
+
+
+func _build_environment() -> void:
+	var world_environment := WorldEnvironment.new()
+	world_environment.name = "DeepSpaceEnvironment"
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = load("res://shaders/space_sky.gdshader")
+	sky_material.set_shader_parameter("sun_direction", SUN_DIRECTION)
+	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("#637fa6")
+	environment.ambient_light_energy = 0.66
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_exposure = 1.08
+	environment.tonemap_white = 6.0
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.9
+	environment.glow_strength = 1.0
+	environment.glow_bloom = 0.12
+	environment.glow_hdr_threshold = 1.0
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	environment.adjustment_enabled = true
+	environment.adjustment_brightness = 1.02
+	environment.adjustment_contrast = 1.06
+	environment.adjustment_saturation = 1.1
+	world_environment.environment = environment
+	add_child(world_environment)
+
+	var sun := DirectionalLight3D.new()
+	sun.name = "AmberSun"
+	sun.light_color = Color("#ffe0b8")
+	sun.light_energy = 1.9
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 950.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.transform = Transform3D(Basis.looking_at(-SUN_DIRECTION, Vector3.UP), Vector3.ZERO)
+	add_child(sun)
+
+	# A banded ice-giant fills the upper-right background. Everything is mesh
+	# and shader work; no backdrop texture is required.
+	var planet_mesh := SphereMesh.new()
+	planet_mesh.radius = 1.0
+	planet_mesh.height = 2.0
+	planet_mesh.radial_segments = 96
+	planet_mesh.rings = 48
+	var planet_material := ShaderMaterial.new()
+	planet_material.shader = load("res://shaders/planet.gdshader")
+	planet_material.set_shader_parameter("sun_direction", PLANET_SUN_DIRECTION)
+	var planet := MeshInstance3D.new()
+	planet.name = "NereidIceGiant"
+	planet.mesh = planet_mesh
+	planet.material_override = planet_material
+	planet.position = Vector3(1850.0, 390.0, -3900.0)
+	planet.scale = Vector3.ONE * 1450.0
+	planet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	planet.ignore_occlusion_culling = true
+	add_child(planet)
+
+	var moon_mesh := SphereMesh.new()
+	moon_mesh.radius = 1.0
+	moon_mesh.height = 2.0
+	moon_mesh.radial_segments = 40
+	moon_mesh.rings = 20
+	var moon_material := MeshKit.material(Color("#a2afc3"), 0.0, 0.95, Color("#4f6b96"), 0.2)
+	var moon := MeshInstance3D.new()
+	moon.name = "NereidMoon"
+	moon.mesh = moon_mesh
+	moon.material_override = moon_material
+	moon.position = Vector3(890.0, 610.0, -3100.0)
+	moon.scale = Vector3.ONE * 86.0
+	moon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(moon)
+
+	asteroid_field = AsteroidField.new()
+	asteroid_field.name = "KuiperDriftField"
+	asteroid_field.field_seed = 4242
+	add_child(asteroid_field)
+
+	station = RelayStation.new()
+	station.name = "Kepler7RelayStation"
+	station.position = STATION_POSITION
+	station.rotation_degrees = Vector3(7.0, -13.0, 0.0)
+	add_child(station)
+
+
+func _build_actors() -> void:
+	player = PlayerShip.new()
+	player.name = "PlayerKestrel"
+	add_child(player)
+	player.died.connect(_on_player_died)
+
+	for index: int in kill_goal:
+		var raider := RaiderShip.new()
+		raider.name = "Raider%02d" % index
+		raider.configure_raider(index, index == kill_goal - 1)
+		add_child(raider)
+		raider.fired.connect(_on_raider_fired)
+		raider.destroyed.connect(_on_raider_destroyed)
+		enemies.append(raider)
+
+	camera_rig = FlightCameraRig.new()
+	camera_rig.name = "FlightCamera"
+	add_child(camera_rig)
+	camera_rig.setup(player)
+
+	_fx_sphere_mesh = MeshKit.sphere(1.0, 2.0, 12, 6)
+	_player_bolt_mesh = MeshKit.box(Vector3(0.3, 0.3, 5.4))
+	_enemy_bolt_mesh = MeshKit.box(Vector3(0.34, 0.34, 4.8))
+	_player_bolt_material = MeshKit.additive(Color(0.5, 1.65, 2.7, 1.0))
+	_enemy_bolt_material = MeshKit.additive(Color(3.3, 0.82, 0.25, 1.0))
+
+
+func _add_audio_and_hud() -> void:
+	audio = AudioDirector.new()
+	audio.name = "SynthAudio"
+	add_child(audio)
+	hud = GameHUD.new()
+	hud.name = "Interface"
+	hud.game = self
+	add_child(hud)
+	hud.start_requested.connect(func() -> void: start_game())
+	hud.resume_requested.connect(resume_game)
+	hud.restart_requested.connect(restart_mission)
+	hud.title_requested.connect(go_to_title)
+	hud.quit_requested.connect(func() -> void: get_tree().quit())
+
+
+# ---------------------------------------------------------------------------
+# State transitions
+# ---------------------------------------------------------------------------
+
+
+func _enter_title() -> void:
+	state = "title"
+	help_open = false
+	_clear_transients()
+	_reset_mission_data()
+	player.visible = true
+	player.reset_state(Transform3D.IDENTITY, 0.12)
+	player.set_controls_active(false)
+	camera_rig.snap()
+	camera_rig.active = true
+	camera_rig.title_drift = true
+	camera_rig.set_forced_mouse(false)
+	_place_raiders_for_start()
+	for enemy: RaiderShip in enemies:
+		enemy.set_active(false)
+	target = null
+	_hud_mouse_override_active = false
+	_set_mouse_visible()
+	if audio != null:
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(false)
+
+
+func start_game(_from_title: bool = true) -> void:
+	help_open = false
+	_capture_auto_fire = false
+	_clear_transients()
+	_reset_mission_data()
+	player.visible = true
+	player.reset_state(Transform3D.IDENTITY, 0.72)
+	camera_rig.title_drift = false
+	camera_rig.active = true
+	camera_rig.set_forced_mouse(false)
+	camera_rig.snap()
+	_place_raiders_for_start()
+	state = "playing"
+	player.set_controls_active(true)
+	for enemy: RaiderShip in enemies:
+		enemy.set_active(true)
+	_select_best_target()
+	_primary_cooldown = 0.0
+	_missile_cooldown = 0.0
+	_collision_cooldown = 0.0
+	_boundary_notice_cooldown = 0.0
+	_energy_notice_cooldown = 0.0
+	_set_mouse_captured()
+	if audio != null:
+		audio.set_music_ducking(false)
+		audio.play("dock", 0.72, -15.0)
+	_add_notice("航程开始  //  清除 5 名掠夺者，再返回开普勒-7", COLOR_CYAN, 4.2)
+	if not _from_title:
+		# The flag is also used by deterministic test harnesses; no audio-dependent
+		# state hangs off it, so visual state is identical either way.
+		pass
+
+
+func restart_mission() -> void:
+	help_open = false
+	start_game(true)
+
+
+func go_to_title() -> void:
+	help_open = false
+	_capture_auto_fire = false
+	_enter_title()
+
+
+func pause_game() -> void:
+	if state != "playing":
+		return
+	state = "paused"
+	player.set_controls_active(false)
+	for enemy: RaiderShip in enemies:
+		enemy.set_active(false)
+	camera_rig.active = false
+	_capture_auto_fire = false
+	_set_mouse_visible()
+	if audio != null:
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(true)
+
+
+func resume_game() -> void:
+	if state != "paused":
+		return
+	help_open = false
+	state = "playing"
+	camera_rig.active = true
+	player.set_controls_active(true)
+	for enemy: RaiderShip in enemies:
+		enemy.set_active(enemy.alive)
+	_set_mouse_captured()
+	if audio != null:
+		audio.set_music_ducking(false)
+
+
+func _reset_mission_data() -> void:
+	kills = 0
+	credits = START_CREDITS
+	mission_time = 0.0
+	shots_fired = 0
+	shots_hit = 0
+	missiles_fired = 0
+	pickups_collected = 0
+	missiles = MAX_MISSILES
+	damage_flash = 0.0
+	_objective_return_announced = false
+	_primary_cooldown = 0.0
+	_missile_cooldown = 0.0
+	notices.clear()
+
+
+func _clear_transients() -> void:
+	for bolt: Dictionary in _friendly_bolts:
+		_free_node_if_valid(bolt.get("node"))
+	for bolt: Dictionary in _enemy_bolts:
+		_free_node_if_valid(bolt.get("node"))
+	for missile: Dictionary in _missiles:
+		_free_node_if_valid(missile.get("node"))
+	for pickup: Dictionary in _pickups:
+		_free_node_if_valid(pickup.get("node"))
+	for effect: Dictionary in _effects:
+		_free_node_if_valid(effect.get("node"))
+	_friendly_bolts.clear()
+	_enemy_bolts.clear()
+	_missiles.clear()
+	_pickups.clear()
+	_effects.clear()
+	notices.clear()
+
+
+func _free_node_if_valid(node: Variant) -> void:
+	if node is Node and is_instance_valid(node) and not (node as Node).is_queued_for_deletion():
+		(node as Node).queue_free()
+
+
+func _place_raiders_for_start() -> void:
+	for index: int in enemies.size():
+		var enemy: RaiderShip = enemies[index]
+		enemy.reset_raider(SPAWN_POINTS[index], player, asteroid_field, index, SPAWN_PHASES[index])
+		enemy.set_active(false)
+
+
+func _set_mouse_captured() -> void:
+	if DisplayServer.get_name() == "headless" or not _capture_path.is_empty():
+		return
+	if help_open:
+		_set_mouse_visible()
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN
+	var center: Vector2 = get_viewport().get_visible_rect().size * 0.5
+	Input.warp_mouse(center)
+
+
+func _set_mouse_visible() -> void:
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _on_help_opened(_context: String) -> void:
+	_set_mouse_visible()
+	camera_rig.active = false
+
+
+func _on_help_closed(context: String) -> void:
+	if context == "title":
+		if state == "title":
+			camera_rig.active = true
+			camera_rig.title_drift = true
+		_set_mouse_visible()
+	elif context == "pause":
+		if state == "paused":
+			camera_rig.active = false
+		_set_mouse_visible()
+
+
+func _on_player_died() -> void:
+	if state != "playing":
+		return
+	state = "dead"
+	_capture_auto_fire = false
+	_spawn_explosion(player.global_position, 2.6)
+	player.visible = false
+	player.set_controls_active(false)
+	for enemy: RaiderShip in enemies:
+		enemy.set_active(false)
+	camera_rig.active = false
+	_set_mouse_visible()
+	if audio != null:
+		audio.play("explosion_big", 0.65, 0.0)
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(true)
+
+
+func request_dock() -> bool:
+	if state != "playing" or player == null or not player.alive:
+		return false
+	var distance: float = player.global_position.distance_to(station.global_position)
+	if distance > RelayStation.DOCK_RADIUS:
+		_add_notice("距离太远  //  靠近开普勒-7 中继站", COLOR_AMBER, 2.4)
+		if audio != null:
+			audio.play("ui", 0.6, -5.0)
+		return false
+	if kills < kill_goal:
+		player.repair()
+		missiles = max_missiles
+		if audio != null:
+			audio.play("dock", 1.1, -6.0)
+		_add_notice("已靠港  //  船体修复，导弹补满", COLOR_CYAN, 3.2)
+		return true
+
+	credits += CONTRACT_BONUS
+	state = "victory"
+	_capture_auto_fire = false
+	player.set_controls_active(false)
+	for enemy: RaiderShip in enemies:
+		enemy.set_active(false)
+	camera_rig.active = false
+	_set_mouse_visible()
+	if audio != null:
+		audio.play("dock", 0.9, -1.0)
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(true)
+	_add_notice("合同结算  //  +%s CR" % _format_number(CONTRACT_BONUS), COLOR_AMBER, 5.0)
+	return true
+
+
+func get_result_stats() -> Dictionary:
+	return {
+		"kills": kills,
+		"kill_goal": kill_goal,
+		"shots_fired": shots_fired,
+		"shots_hit": shots_hit,
+		"missiles_fired": missiles_fired,
+		"pickups_collected": pickups_collected,
+		"mission_time": mission_time,
+		"credits": credits,
+	}
+
+
+# ---------------------------------------------------------------------------
+# Input
+# ---------------------------------------------------------------------------
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+	var key: Key = key_event.keycode
+	if key == KEY_NONE:
+		key = key_event.physical_keycode
+	if help_open:
+		if key == KEY_H or key == KEY_ESCAPE:
+			hud.close_help()
+			get_viewport().set_input_as_handled()
+		return
+	match state:
+		"title":
+			if key == KEY_ENTER or key == KEY_KP_ENTER:
+				start_game()
+				get_viewport().set_input_as_handled()
+			elif key == KEY_H:
+				hud.call("_show_help", "title")
+			elif key == KEY_ESCAPE:
+				get_tree().quit()
+		"playing":
+			if key == KEY_ESCAPE:
+				pause_game()
+			elif key == KEY_H:
+				pause_game()
+				hud.call("_show_help", "pause")
+			elif key == KEY_TAB:
+				_cycle_target()
+			elif key == KEY_Q:
+				_fire_missile()
+			elif key == KEY_E:
+				request_dock()
+		"paused":
+			if key == KEY_ESCAPE:
+				resume_game()
+			elif key == KEY_H:
+				hud.call("_show_help", "pause")
+			elif key == KEY_R or key == KEY_ENTER:
+				restart_mission()
+		"victory", "dead":
+			if key == KEY_R or key == KEY_ENTER:
+				restart_mission()
+			elif key == KEY_ESCAPE:
+				go_to_title()
+
+
+func effective_mouse_position() -> Vector2:
+	if _hud_mouse_override_active:
+		return _hud_mouse_override
+	return get_viewport().get_mouse_position()
+
+
+# ---------------------------------------------------------------------------
+# Per-frame simulation
+# ---------------------------------------------------------------------------
+
+
+func _physics_process(delta: float) -> void:
+	if state != "playing":
+		return
+	_primary_cooldown = maxf(0.0, _primary_cooldown - delta)
+	_missile_cooldown = maxf(0.0, _missile_cooldown - delta)
+	_collision_cooldown = maxf(0.0, _collision_cooldown - delta)
+	_energy_notice_cooldown = maxf(0.0, _energy_notice_cooldown - delta)
+	if _capture_auto_fire or Input.is_action_pressed("fire_primary"):
+		_fire_primary()
+	_update_laser_bolts(delta)
+	_update_missiles(delta)
+	_handle_player_collisions(delta)
+	_ensure_target_valid()
+
+
+func _process(delta: float) -> void:
+	if state == "playing":
+		mission_time += delta
+		damage_flash = maxf(0.0, damage_flash - delta * 2.4)
+		_update_notices(delta)
+		_update_pickups(delta)
+		_boundary_notice_cooldown = maxf(0.0, _boundary_notice_cooldown - delta)
+	elif state == "victory" or state == "dead":
+		damage_flash = maxf(0.0, damage_flash - delta * 2.4)
+		_update_notices(delta)
+	_update_effects(delta)
+	if audio != null and player != null:
+		if state == "playing":
+			audio.set_engine(player.flight.throttle, player.afterburning)
+		elif state != "paused":
+			audio.set_engine(0.0, false)
+
+
+func _add_notice(text: String, color: Color, ttl: float = 3.6) -> void:
+	notices.push_front({"text": text, "color": color, "ttl": ttl, "total": ttl})
+	if notices.size() > 5:
+		notices.pop_back()
+
+
+func _update_notices(delta: float) -> void:
+	for notice: Dictionary in notices:
+		notice.ttl = float(notice.ttl) - delta
+	for i: int in range(notices.size() - 1, -1, -1):
+		if float(notices[i].ttl) <= 0.0:
+			notices.remove_at(i)
+
+
+func _update_objective() -> void:
+	if kills >= kill_goal and not _objective_return_announced:
+		_objective_return_announced = true
+		target = null
+		_add_notice("航道已肃清  //  返回开普勒-7，中继站按 E 靠港", COLOR_AMBER, 6.0)
+		if audio != null:
+			audio.play("pickup", 0.85, -7.0)
+
+
+func _select_best_target() -> void:
+	var alive_enemies: Array[RaiderShip] = []
+	for enemy: RaiderShip in enemies:
+		if enemy.alive:
+			alive_enemies.append(enemy)
+	if alive_enemies.is_empty():
+		target = null
+		return
+	var forward: Vector3 = player.get_forward()
+	var best: RaiderShip = alive_enemies[0]
+	var best_score: float = 1000000.0
+	for enemy: RaiderShip in alive_enemies:
+		var to_enemy: Vector3 = enemy.global_position - player.global_position
+		var distance: float = to_enemy.length()
+		var angle: float = forward.angle_to(to_enemy.normalized()) if distance > 0.01 else 0.0
+		var score: float = angle * 460.0 + distance * 0.42
+		if score < best_score:
+			best_score = score
+			best = enemy
+	target = best
+
+
+func _cycle_target() -> void:
+	if enemies.is_empty():
+		return
+	var current_index: int = enemies.find(target) if target != null else -1
+	for offset: int in range(1, enemies.size() + 1):
+		var index: int = (current_index + offset + enemies.size()) % enemies.size()
+		var candidate: RaiderShip = enemies[index]
+		if candidate.alive:
+			target = candidate
+			if audio != null:
+				audio.play("ui", 1.35, -10.0)
+			_add_notice("目标锁定  //  %s  %s" % [candidate.callsign, candidate.display_name], COLOR_AMBER, 2.0)
+			return
+
+
+func _ensure_target_valid() -> void:
+	if target != null and not is_instance_valid(target):
+		target = null
+	if target == null or not target.alive:
+		if kills < kill_goal:
+			_select_best_target()
+		else:
+			target = null
+
+
+# ---------------------------------------------------------------------------
+# Player weapons
+# ---------------------------------------------------------------------------
+
+
+func _fire_primary() -> void:
+	if state != "playing" or player == null or not player.alive or _primary_cooldown > 0.0:
+		return
+	if player.weapon_energy < WEAPON_ENERGY_COST * 2.0:
+		if _energy_notice_cooldown <= 0.0:
+			_energy_notice_cooldown = 1.2
+			_add_notice("武器电容充电中", COLOR_AMBER, 1.2)
+		return
+	_primary_cooldown = PRIMARY_INTERVAL
+	var forward: Vector3 = player.get_forward()
+	var muzzles: Array[Vector3] = player.muzzle_positions()
+	var aim_point: Vector3 = player.global_position + forward * 620.0
+	if target != null and target.alive:
+		var to_target: Vector3 = (target.global_position - player.global_position).normalized()
+		if forward.dot(to_target) > 0.925:
+			aim_point = CombatMath.lead_position(player.global_position, target.global_position, target.velocity, PLAYER_BOLT_SPEED)
+	for i: int in muzzles.size():
+		if not player.consume_weapon_energy(WEAPON_ENERGY_COST):
+			break
+		var origin: Vector3 = muzzles[i]
+		var direction: Vector3 = (aim_point - origin).normalized()
+		_spawn_laser_bolt(true, origin, direction, PLAYER_BOLT_SPEED, PLAYER_BOLT_DAMAGE)
+		shots_fired += 1
+	_primary_barrel = (_primary_barrel + 1) % 2
+	_spawn_flash(muzzles[_primary_barrel], Color(0.45, 1.45, 2.2, 0.8), 0.18, 1.15, 0.075)
+	if audio != null:
+		audio.play("laser", 0.96 + float(_primary_barrel) * 0.07 + _rng.randf_range(-0.015, 0.015), -3.0)
+
+
+func _fire_missile() -> void:
+	if state != "playing" or player == null or not player.alive:
+		return
+	if _missile_cooldown > 0.0:
+		return
+	if target == null or not target.alive:
+		_select_best_target()
+	if target == null or not target.alive:
+		_add_notice("没有可锁定的目标", COLOR_MUTED, 1.7)
+		return
+	if missiles <= 0:
+		_add_notice("导弹发射管已空  //  靠港补充", COLOR_AMBER, 2.0)
+		if audio != null:
+			audio.play("ui", 0.55, -5.0)
+		return
+	_missile_cooldown = 0.65
+	missiles -= 1
+	missiles_fired += 1
+	var launch_direction: Vector3 = player.get_forward()
+	var launch_position: Vector3 = player.global_position + launch_direction * 2.0 - player.global_basis.y * 1.25
+	var missile_node := _build_missile_visual()
+	add_child(missile_node)
+	missile_node.global_position = launch_position
+	_orient_node(missile_node, launch_direction)
+	_missiles.append({
+		"node": missile_node,
+		"position": launch_position,
+		"direction": launch_direction,
+		"speed": maxf(125.0, player.get_speed() + 30.0),
+		"target": target,
+		"life": 5.5,
+		"damage": MISSILE_DAMAGE,
+		"age": 0.0,
+	})
+	_spawn_flash(launch_position, Color(1.9, 0.8, 0.32, 0.9), 0.55, 3.2, 0.3)
+	_add_notice("导弹离架  //  追踪 %s" % target.callsign, COLOR_AMBER, 2.3)
+	if audio != null:
+		audio.play("missile_launch", 1.0, -3.0)
+
+
+func _build_missile_visual() -> Node3D:
+	var node := Node3D.new()
+	node.name = "HomingMissile"
+	var body_mat: StandardMaterial3D = MeshKit.material(Color("#d5dfe8"), 0.72, 0.3, Color("#ffb454"), 0.35)
+	MeshKit.part(node, "Body", MeshKit.box(Vector3(0.24, 0.24, 2.0)), body_mat)
+	MeshKit.part(node, "Nose", MeshKit.cylinder(0.03, 0.3, 0.82, 10), body_mat, Vector3(0, 0, -1.35), Vector3(-90, 0, 0))
+	for side: int in [-1, 1]:
+		MeshKit.part(node, "FinH" + str(side), MeshKit.box(Vector3(0.85, 0.07, 0.45)), body_mat, Vector3(0.42 * side, 0, 0.75))
+		MeshKit.part(node, "FinV" + str(side), MeshKit.box(Vector3(0.07, 0.85, 0.45)), body_mat, Vector3(0, 0.42 * side, 0.75))
+	var exhaust_mat: StandardMaterial3D = MeshKit.additive(Color(2.8, 0.76, 0.26, 0.8))
+	MeshKit.part(node, "Exhaust", MeshKit.cylinder(0.025, 0.3, 2.2, 10), exhaust_mat, Vector3(0, 0, 2.2), Vector3(90, 0, 0))
+	return node
+
+
+func _orient_node(node: Node3D, direction: Vector3) -> void:
+	if direction.length_squared() < 0.0001:
+		return
+	var up: Vector3 = Vector3.UP
+	if absf(direction.dot(Vector3.UP)) > 0.985:
+		up = Vector3.BACK
+	node.look_at(node.global_position + direction, up)
+
+
+func _spawn_laser_bolt(friendly: bool, origin: Vector3, direction: Vector3, speed: float, damage: float) -> void:
+	var bolt := MeshInstance3D.new()
+	bolt.name = "PulseBolt"
+	bolt.mesh = _player_bolt_mesh if friendly else _enemy_bolt_mesh
+	bolt.material_override = _player_bolt_material if friendly else _enemy_bolt_material
+	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bolt)
+	bolt.global_position = origin
+	_orient_node(bolt, direction)
+	var coin: Dictionary = {
+		"node": bolt,
+		"position": origin,
+		"velocity": direction * speed,
+		"life": 1.45 if friendly else 1.9,
+		"damage": damage,
+	}
+	if friendly:
+		_friendly_bolts.append(coin)
+	else:
+		_enemy_bolts.append(coin)
+
+
+func _on_raider_fired(muzzle_position: Vector3, direction: Vector3, damage: float, is_ace: bool) -> void:
+	if state != "playing":
+		return
+	_spawn_laser_bolt(false, muzzle_position, direction, ENEMY_BOLT_SPEED, damage if not is_ace else damage)
+	if audio != null:
+		audio.play("enemy_laser", 1.0 + _rng.randf_range(-0.05, 0.05), -12.0 if not is_ace else -9.0)
+	if is_ace:
+		_spawn_flash(muzzle_position, Color(2.5, 0.6, 0.18, 0.9), 0.25, 1.4, 0.1)
+
+
+func _update_laser_bolts(delta: float) -> void:
+	_update_one_bolt_group(_friendly_bolts, delta, true)
+	_update_one_bolt_group(_enemy_bolts, delta, false)
+
+
+func _update_one_bolt_group(bolts: Array[Dictionary], delta: float, friendly: bool) -> void:
+	for i: int in range(bolts.size() - 1, -1, -1):
+		var bolt: Dictionary = bolts[i]
+		bolt.life = float(bolt.life) - delta
+		if float(bolt.life) <= 0.0:
+			_free_node_if_valid(bolt.node)
+			bolts.remove_at(i)
+			continue
+		var old_position: Vector3 = bolt.position
+		var frame_motion: Vector3 = bolt.velocity * delta
+		var new_position: Vector3 = old_position + frame_motion
+		var motion_length: float = maxf(old_position.distance_to(new_position), 0.001)
+
+		var rock_hit: Dictionary = asteroid_field.segment_hit(old_position, new_position)
+		var best_t: float = 2.0
+		var hit_position := Vector3.ZERO
+		if not rock_hit.is_empty():
+			hit_position = rock_hit.position
+			best_t = old_position.distance_to(hit_position) / motion_length
+		var hit_raider: RaiderShip = null
+		var hit_player: bool = false
+
+		if friendly:
+			for enemy: RaiderShip in enemies:
+				if not enemy.alive or not enemy.visible:
+					continue
+				var point: Vector3 = Geometry3D.get_closest_point_to_segment(enemy.global_position, old_position, new_position)
+				var hit_radius: float = enemy.collision_radius + 0.8
+				if point.distance_squared_to(enemy.global_position) <= hit_radius * hit_radius:
+					var t: float = old_position.distance_to(point) / motion_length
+					if t < best_t:
+						best_t = t
+						hit_raider = enemy
+						hit_position = point
+		else:
+			if player.alive:
+				var player_point: Vector3 = Geometry3D.get_closest_point_to_segment(player.global_position, old_position, new_position)
+				var player_hit_radius: float = player.collision_radius + 0.7
+				if player_point.distance_squared_to(player.global_position) <= player_hit_radius * player_hit_radius:
+					var player_t: float = old_position.distance_to(player_point) / motion_length
+					if player_t < best_t:
+						best_t = player_t
+						hit_position = player_point
+						hit_player = true
+
+		if best_t <= 1.0:
+			if hit_raider != null:
+				var shielded: bool = hit_raider.shield > 0.0
+				hit_raider.take_damage(float(bolt.damage), player.global_position)
+				if friendly:
+					shots_hit += 1
+				_spawn_hit_sparks(hit_position, Color(0.35, 1.2, 2.2, 0.9) if shielded else Color(2.5, 1.25, 0.4, 0.9), 0.65)
+				if audio != null:
+					audio.play("shield_hit" if shielded else "hit", 1.0 + _rng.randf_range(-0.07, 0.07), -7.0 if friendly else -14.0)
+			elif hit_player:
+				var had_shield: bool = player.shield > 0.0
+				player.apply_damage(float(bolt.damage), old_position - bolt.velocity)
+				damage_flash = maxf(damage_flash, 0.85 if not had_shield else 0.5)
+				_spawn_hit_sparks(hit_position, Color(0.45, 1.2, 2.2, 0.95) if had_shield else Color(2.6, 0.65, 0.25, 0.95), 0.9)
+				if audio != null:
+					audio.play("shield_hit" if had_shield else "hurt", 1.35 if had_shield else 1.0, -3.0)
+				if not player.alive:
+					_free_node_if_valid(bolt.node)
+					bolts.remove_at(i)
+					continue
+			else:
+				# The rock absorbed this shot. Grey dust sparks make blocking legible.
+				_spawn_hit_sparks(hit_position, Color(1.2, 0.95, 0.7, 0.55), 0.38)
+				if audio != null and friendly:
+					audio.play("hit", 0.55, -16.0)
+			_free_node_if_valid(bolt.node)
+			bolts.remove_at(i)
+			continue
+
+		bolt.position = new_position
+		var node: MeshInstance3D = bolt.node
+		if is_instance_valid(node):
+			node.global_position = new_position
+
+
+func _update_missiles(delta: float) -> void:
+	for i: int in range(_missiles.size() - 1, -1, -1):
+		var missile: Dictionary = _missiles[i]
+		missile.age = float(missile.age) + delta
+		missile.life = float(missile.life) - delta
+		var position_now: Vector3 = missile.position
+		var direction_now: Vector3 = missile.direction
+		var speed_now: float = missile.speed
+		var target_now: RaiderShip = missile.target
+		if missile.life <= 0.0:
+			_spawn_explosion(position_now, 0.55)
+			_free_node_if_valid(missile.node)
+			_missiles.remove_at(i)
+			continue
+		if target_now == null or not is_instance_valid(target_now) or not target_now.alive:
+			target_now = _nearest_alive_enemy(position_now)
+			missile.target = target_now
+		if target_now != null:
+			var predicted: Vector3 = CombatMath.lead_position(position_now, target_now.global_position, target_now.velocity, clampf(speed_now + 55.0, 190.0, 310.0))
+			var desired: Vector3 = (predicted - position_now).normalized()
+			if desired.length_squared() > 0.1:
+				var angle: float = direction_now.angle_to(desired)
+				if angle > 0.0001:
+					var turn_fraction: float = clampf(3.8 * delta / angle, 0.0, 1.0)
+					direction_now = direction_now.slerp(desired, turn_fraction).normalized()
+		speed_now = minf(335.0, speed_now + 185.0 * delta)
+		var new_position: Vector3 = position_now + direction_now * speed_now * delta
+		var motion_length: float = maxf(position_now.distance_to(new_position), 0.001)
+
+		# Smoke trail embers dropped along the flight path.
+		if int(float(missile.age) * 60.0) % 2 == 0:
+			_spawn_flash(new_position - direction_now * 1.3, Color(2.3, 0.72, 0.28, 0.45), 0.3, 0.04, 0.22, Vector3.ZERO, 0.0)
+
+		var detonated: bool = false
+		if target_now != null:
+			var closest_target: Vector3 = Geometry3D.get_closest_point_to_segment(target_now.global_position, position_now, new_position)
+			var lethal_radius: float = target_now.collision_radius + 5.2
+			if closest_target.distance_squared_to(target_now.global_position) <= lethal_radius * lethal_radius:
+				var explosion_point: Vector3 = closest_target
+				target_now.take_damage(float(missile.damage), player.global_position)
+				_spawn_explosion(explosion_point, 1.35)
+				if audio != null:
+					audio.play("explosion", 1.12, -1.0)
+				detonated = true
+		if not detonated:
+			var rock: Dictionary = asteroid_field.segment_hit(position_now, new_position)
+			if not rock.is_empty():
+				_spawn_explosion(rock.position, 0.95)
+				if audio != null:
+					audio.play("explosion", 1.2, -5.0)
+				detonated = true
+		if detonated:
+			_free_node_if_valid(missile.node)
+			_missiles.remove_at(i)
+			continue
+		missile.position = new_position
+		missile.direction = direction_now
+		missile.speed = speed_now
+		var node: Node3D = missile.node
+		if is_instance_valid(node):
+			node.global_position = new_position
+			_orient_node(node, direction_now)
+			# Nose flash / engine glow slightly pulses.
+			node.scale = Vector3.ONE * (1.0 + 0.08 * sin(float(missile.age) * 38.0))
+
+
+func _nearest_alive_enemy(from_position: Vector3) -> RaiderShip:
+	var best: RaiderShip = null
+	var best_distance: float = 1000000.0
+	for enemy: RaiderShip in enemies:
+		if not enemy.alive:
+			continue
+		var distance: float = from_position.distance_squared_to(enemy.global_position)
+		if distance < best_distance:
+			best_distance = distance
+			best = enemy
+	return best
+
+
+# ---------------------------------------------------------------------------
+# Raider events and loot
+# ---------------------------------------------------------------------------
+
+
+func _on_raider_destroyed(raider: RaiderShip) -> void:
+	if state != "playing":
+		return
+	kills += 1
+	credits += raider.kill_reward
+	_spawn_explosion(raider.global_position, 2.0 if raider.is_ace else 1.15)
+	_spawn_pickup(raider.global_position, 420 if raider.is_ace else 180, raider.velocity * 0.25)
+	if audio != null:
+		audio.play("explosion_big" if raider.is_ace else "explosion", 0.95 if raider.is_ace else 1.05, 0.0)
+	_add_notice("击毁 %s  //  +%s CR" % [raider.display_name, _format_number(raider.kill_reward)], COLOR_AMBER, 3.6)
+	if target == raider:
+		target = null
+	_update_objective()
+	if kills < kill_goal:
+		call_deferred("_ensure_target_valid")
+
+
+func _spawn_pickup(position_at: Vector3, value: int, initial_velocity: Vector3) -> void:
+	var node := Node3D.new()
+	node.name = "SalvageCore"
+	var glow: StandardMaterial3D = MeshKit.glow_material(Color("#ffc76a"), 4.6)
+	var shell: StandardMaterial3D = MeshKit.material(Color("#8b6a3e"), 0.65, 0.32, Color("#ffb454"), 0.8)
+	MeshKit.part(node, "Core", MeshKit.sphere(0.72, 1.44, 12, 6), glow, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.35, 1.0))
+	MeshKit.part(node, "CageA", MeshKit.torus(0.95, 1.18, 16, 6), shell, Vector3.ZERO, Vector3(0, 0, 0))
+	MeshKit.part(node, "CageB", MeshKit.torus(0.95, 1.18, 16, 6), shell, Vector3.ZERO, Vector3(90, 0, 0))
+	MeshKit.part(node, "CageC", MeshKit.torus(0.95, 1.18, 16, 6), shell, Vector3.ZERO, Vector3(0, 0, 90))
+	add_child(node)
+	node.global_position = position_at
+	_pickups.append({
+		"node": node,
+		"position": position_at,
+		"velocity": Vector3(_rng.randf_range(-4.0, 4.0), _rng.randf_range(1.5, 5.0), _rng.randf_range(-4.0, 4.0)) + initial_velocity,
+		"age": 0.0,
+		"life": 26.0,
+		"value": value,
+		"phase": _rng.randf() * TAU,
+		"collected": false,
+	})
+
+
+func _update_pickups(delta: float) -> void:
+	for i: int in range(_pickups.size() - 1, -1, -1):
+		var pickup: Dictionary = _pickups[i]
+		pickup.age = float(pickup.age) + delta
+		if pickup.age > pickup.life:
+			_free_node_if_valid(pickup.node)
+			_pickups.remove_at(i)
+			continue
+		pickup.position += pickup.velocity * delta
+		pickup.velocity *= exp(-0.9 * delta)
+		var node: Node3D = pickup.node
+		if is_instance_valid(node):
+			node.global_position = pickup.position + Vector3(0, 1.4 * sin(float(pickup.age) * 2.2 + pickup.phase), 0)
+			node.rotate_y(delta * 1.15)
+			node.rotate_x(delta * 0.42)
+		if player.alive and player.global_position.distance_to(pickup.position) < 19.0:
+			credits += int(pickup.value)
+			pickups_collected += 1
+			_add_notice("回收打捞核心  //  +%s CR" % _format_number(int(pickup.value)), COLOR_AMBER, 2.8)
+			_spawn_hit_sparks(pickup.position, Color(2.6, 1.5, 0.45, 0.9), 1.0)
+			if audio != null:
+				audio.play("pickup", 1.0, -5.0)
+			_free_node_if_valid(node)
+			_pickups.remove_at(i)
+
+
+# ---------------------------------------------------------------------------
+# Transit hazards and boundary
+# ---------------------------------------------------------------------------
+
+
+func _handle_player_collisions(_delta: float) -> void:
+	if not player.alive:
+		return
+	var rock_hit: Dictionary = asteroid_field.collide(player.global_position, player.collision_radius)
+	if not rock_hit.is_empty():
+		var normal: Vector3 = rock_hit.normal
+		var into_rock: float = -player.linear_velocity.dot(normal)
+		player.global_position += normal * (float(rock_hit.depth) + 0.08)
+		if into_rock > 0.0:
+			player.linear_velocity += normal * into_rock * 1.32
+			if _collision_cooldown <= 0.0 and into_rock > 7.0:
+				var impact_damage: float = clampf((into_rock - 5.0) * 0.34, 0.0, 34.0)
+				if impact_damage > 0.5:
+					player.apply_damage(impact_damage, player.global_position - normal * 10.0)
+					damage_flash = maxf(damage_flash, clampf(impact_damage / 25.0, 0.3, 0.95))
+					_collision_cooldown = 0.7
+					_spawn_hit_sparks(player.global_position - normal * 3.0, Color(1.6, 1.0, 0.55, 0.65), 1.1)
+					_add_notice("撞击小行星  //  船体受损", COLOR_AMBER, 1.8)
+					if audio != null:
+						audio.play("hurt", 1.0, -1.0)
+		if not player.alive:
+			return
+
+	# Do not let the player fly through the relay's core or ring.
+	var from_station: Vector3 = player.global_position - station.global_position
+	var station_distance: float = from_station.length()
+	if station_distance < 37.0:
+		var push_normal: Vector3 = from_station.normalized() if station_distance > 0.01 else player.global_basis.y
+		player.global_position = station.global_position + push_normal * 37.05
+		var vn: float = player.linear_velocity.dot(push_normal)
+		if vn < 0.0:
+			player.linear_velocity -= push_normal * vn * 1.2
+
+	# Soft arena wall: a gentle inward force, not an invisible brick wall.
+	var origin_distance: float = player.global_position.length()
+	if origin_distance > PLAYFIELD_SOFT_RADIUS:
+		var inward: Vector3 = -player.global_position / origin_distance
+		var pull: float = (origin_distance - PLAYFIELD_SOFT_RADIUS) * 0.9
+		player.apply_central_force(inward * pull * player.mass)
+		if _boundary_notice_cooldown <= 0.0:
+			_boundary_notice_cooldown = 5.5
+			_add_notice("已离开巡逻边界  //  飞控正在修正航向", COLOR_AMBER, 2.8)
+		if origin_distance > 1650.0:
+			player.global_position = player.global_position.normalized() * 1650.0
+			player.linear_velocity *= 0.25
+
+
+# ---------------------------------------------------------------------------
+# Transient VFX (all pooled into one simple additive blob list)
+# ---------------------------------------------------------------------------
+
+
+func _spawn_flash(
+		position_at: Vector3,
+		color: Color,
+		start_scale: float,
+		end_scale: float,
+		life: float,
+		velocity: Vector3 = Vector3.ZERO,
+		drag: float = 0.0,
+		spin: Vector3 = Vector3.ZERO
+) -> void:
+	var mat: StandardMaterial3D = MeshKit.additive(color)
+	var node := MeshInstance3D.new()
+	node.name = "EnergyFlash"
+	node.mesh = _fx_sphere_mesh
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	node.global_position = position_at
+	node.scale = Vector3.ONE * start_scale
+	_effects.append({
+		"node": node,
+		"material": mat,
+		"color": color,
+		"age": 0.0,
+		"life": life,
+		"start_scale": start_scale,
+		"end_scale": end_scale,
+		"velocity": velocity,
+		"drag": drag,
+		"spin": spin,
+	})
+
+
+func _spawn_hit_sparks(position_at: Vector3, color: Color, size: float) -> void:
+	_spawn_flash(position_at, color, 0.35 * size, 2.0 * size, 0.18)
+	for i: int in 4:
+		var direction: Vector3 = Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1))
+		if direction.length_squared() < 0.01:
+			direction = Vector3.RIGHT
+		var velocity: Vector3 = direction.normalized() * _rng.randf_range(14.0, 34.0) * size
+		_spawn_flash(position_at, color, 0.16 * size, 0.03 * size, _rng.randf_range(0.25, 0.49), velocity, 2.8)
+
+
+func _spawn_explosion(position_at: Vector3, size: float) -> void:
+	_spawn_flash(position_at, Color(2.3, 0.9, 0.28, 0.92), 0.55 * size, 6.8 * size, 0.46)
+	_spawn_flash(position_at, Color(2.1, 0.34, 0.1, 0.86), 0.4 * size, 8.8 * size, 0.72)
+	_spawn_flash(position_at + Vector3(0.0, 0.0, -0.5) * size, Color(1.8, 1.35, 0.72, 0.85), 0.3 * size, 2.2 * size, 0.22)
+	var spark_count: int = 18 if size > 1.5 else 10
+	for i: int in spark_count:
+		var direction: Vector3 = Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1))
+		if direction.length_squared() < 0.01:
+			direction = Vector3.UP
+		var velocity: Vector3 = direction.normalized() * _rng.randf_range(22.0, 68.0) * size
+		var color: Color = Color(2.4, _rng.randf_range(0.5, 1.25), _rng.randf_range(0.16, 0.38), 0.95)
+		var start_scale: float = _rng.randf_range(0.16, 0.43) * size
+		_spawn_flash(position_at, color, start_scale, start_scale * 0.12, _rng.randf_range(0.45, 1.05), velocity, 1.8)
+
+
+func _update_effects(delta: float) -> void:
+	for i: int in range(_effects.size() - 1, -1, -1):
+		var effect: Dictionary = _effects[i]
+		effect.age = float(effect.age) + delta
+		var u: float = clampf(float(effect.age) / maxf(float(effect.life), 0.001), 0.0, 1.0)
+		var node: MeshInstance3D = effect.node
+		if not is_instance_valid(node):
+			_effects.remove_at(i)
+			continue
+		if u >= 1.0:
+			node.queue_free()
+			_effects.remove_at(i)
+			continue
+		var material: StandardMaterial3D = effect.material
+		var base_color: Color = effect.color
+		var alpha_curve: float = pow(1.0 - u, 1.75)
+		material.albedo_color = Color(base_color.r, base_color.g, base_color.b, base_color.a * alpha_curve)
+		var scale_value: float = lerpf(float(effect.start_scale), float(effect.end_scale), 1.0 - pow(1.0 - u, 2.0))
+		node.scale = Vector3.ONE * maxf(scale_value, 0.001)
+		effect.velocity = (effect.velocity as Vector3) * exp(-float(effect.drag) * delta)
+		node.global_position += effect.velocity * delta
+		if effect.spin != Vector3.ZERO:
+			node.rotate_x(float(effect.spin.x) * delta)
+			node.rotate_y(float(effect.spin.y) * delta)
+		_effects[i] = effect
+
+
+# ---------------------------------------------------------------------------
+# QA capture support
+# ---------------------------------------------------------------------------
+
+
+func _parse_capture_args() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--capture="):
+			_capture_path = argument.trim_prefix("--capture=")
+		elif argument.begins_with("--capture-mode="):
+			_capture_mode = argument.trim_prefix("--capture-mode=")
+	if _capture_mode.is_empty():
+		_capture_mode = "title"
+
+
+func _run_capture() -> void:
+	_capture_active = true
+	await get_tree().process_frame
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	match _capture_mode:
+		"flight":
+			start_game()
+			var mouse: Vector2 = Vector2(viewport_size.x * 0.605, viewport_size.y * 0.46)
+			_set_forced_hud_mouse(mouse)
+			player.set_control_override(mouse, 1.0, 0.0, 0.0, false)
+			await _wait_physics_frames(125)
+		"combat":
+			start_game()
+			var mouse_mid: Vector2 = viewport_size * 0.5
+			_set_forced_hud_mouse(mouse_mid)
+			player.set_control_override(mouse_mid, 0.55, 0.0, 0.0, false)
+			# Stage the brawl in the clear approach lane before the rocks begin.
+			player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 140.0))
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			camera_rig.snap()
+			camera_rig.set_forced_mouse(true, mouse_mid)
+			await _wait_physics_frames(8)
+			# Stage a close-range brawl in front of the opening camera.
+			var origin: Vector3 = player.global_position
+			var forward: Vector3 = player.get_forward()
+			var right: Vector3 = player.global_basis.x.normalized()
+			var up: Vector3 = player.global_basis.y.normalized()
+			var staged_positions: Array[Vector3] = [
+				origin + forward * 150.0 - right * 52.0 + up * 26.0,
+				origin + forward * 162.0 + right * 64.0 - up * 8.0,
+				origin + forward * 176.0 - right * 108.0 + up * 40.0,
+				origin + forward * 182.0 + right * 118.0 + up * 34.0,
+				origin + forward * 96.0 + right * 10.0 + up * 5.0,
+			]
+			for index: int in enemies.size():
+				enemies[index].global_position = staged_positions[index]
+				enemies[index].velocity = Vector3.ZERO
+				enemies[index]._fire_cooldown = 0.06 + 0.02 * float(index)
+			# Keep the ace unobstructed in the QA beauty shot by sliding one
+			# distant center-line hero rock out of the projected silhouette.
+			for rock_index: int in asteroid_field.obstacles.size():
+				var rock_center: Vector3 = asteroid_field.obstacles[rock_index].position
+				if rock_center.distance_to(Vector3(22.0, -67.0, -530.0)) < 2.0:
+					asteroid_field.obstacles[rock_index].position.x = -170.0
+					var rock_node: Node3D = asteroid_field.get_node_or_null("Asteroid_%03d" % rock_index)
+					if rock_node != null:
+						rock_node.position.x = -170.0
+			target = enemies[4]
+			_capture_auto_fire = true
+			await _wait_physics_frames(24)
+			player.set_control_override(mouse_mid, 0.0, 0.0, 0.0, false)
+		"pause":
+			start_game()
+			await _wait_physics_frames(25)
+			pause_game()
+			await _wait_process_frames(10)
+		"victory":
+			start_game()
+			await _wait_physics_frames(20)
+			kills = kill_goal
+			credits += 4850
+			mission_time = 86.0
+			shots_fired = 148
+			shots_hit = 91
+			missiles_fired = 2
+			target = null
+			player.global_position = station.global_position + Vector3(0, 0, 42)
+			player.linear_velocity = Vector3.ZERO
+			request_dock()
+			await _wait_process_frames(10)
+		"dead":
+			start_game()
+			await _wait_physics_frames(10)
+			player.apply_damage(400.0, Vector3.ZERO)
+			await _wait_process_frames(10)
+		"help":
+			camera_rig.title_drift = true
+			await _wait_process_frames(22)
+			hud.call("_show_help", "title")
+			await _wait_process_frames(8)
+		_:
+			camera_rig.title_drift = true
+			await _wait_process_frames(50)
+	await _save_capture()
+
+
+func _set_forced_hud_mouse(position_at: Vector2) -> void:
+	_hud_mouse_override_active = true
+	_hud_mouse_override = position_at
+	camera_rig.set_forced_mouse(true, position_at)
+
+
+func _wait_physics_frames(count: int) -> void:
+	for i: int in count:
+		await get_tree().physics_frame
+
+
+func _wait_process_frames(count: int) -> void:
+	for i: int in count:
+		await get_tree().process_frame
+
+
+func _save_capture() -> void:
+	await RenderingServer.frame_post_draw
+	var image: Image = get_viewport().get_texture().get_image()
+	if image == null:
+		printerr("CAPTURE_FAILED: viewport has no image")
+		get_tree().quit(1)
+		return
+	var directory: String = _capture_path.get_base_dir()
+	if not directory.is_empty():
+		DirAccess.make_dir_recursive_absolute(directory)
+	var error: int = image.save_png(_capture_path)
+	print("CAPTURE_SAVED ", _capture_path, " error=", error, " size=", image.get_size())
+	get_tree().quit(0 if error == OK else 1)
+
+
+func _format_number(value: int) -> String:
+	var raw: String = str(maxi(0, value))
+	var output: String = ""
+	while raw.length() > 3:
+		output = "," + raw.substr(raw.length() - 3) + output
+		raw = raw.substr(0, raw.length() - 3)
+	return raw + output
