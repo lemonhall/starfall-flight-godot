@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.5.0 当前结果：单元 + 场景 **1249 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.6.0 当前结果：单元 + 场景 **1292 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -192,3 +192,13 @@
 - `BaseMenu._render_equipment`武器商店4行（价格/库存/伤害/耗电/射速/射程）、目标火控组按钮1–4、硬点行（组/型号/数值/换组/卸下；空槽4个按库存启用的安装按钮）；回调 `_on_buy_weapon/_on_install_weapon/_on_remove_weapon/_on_cycle_hardpoint_group/_on_select_weapon_group`；capture mode `outfitting`。截图20张。
 - 验证：纯全21船硬点/默认/价格；runtime `_test_hardpoint_outfitting`覆盖买炮/扣款/未知拒绝/卸下/空槽拒绝/零库存拒绝/安装扣库存/换组4循环/UI按钮回调+状态/目标组选择/离港混装3炮实弹families [particle,photon,tachyon]/shots+3/耗能6.8/空组不发射不耗能/精确存读档/旧v1档默认/换Peregrine10保留8+2空/换Swift6挤2快子入库存。1249断言全过；bot仍136/115/84.6/37.5；本地exe冒烟见hardpoints-design（不上传exe/无release）。
 - 下一轮P1：独立炮塔旋转/自动跟踪、独立船模/专属炮位、10级武器梯度/卖回/导弹硬点；再移动派系巡逻舰/通缉贿赂/商船运输与星域扩量。
+
+## 独立炮塔与自动追踪（v2.6.0）
+
+完整对照/实现/验收见 [turrets-design.md](turrets-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- `CareerCatalog.SHIP_TURRETS`21船1..4（Kestrel1/Swift1/Talon1/Peregrine2/Mule2/Warden2/Clydesdale3/Courier2/Raptor2/Prospector2/Tempest3/Hermes2/Packhorse3/Caravan3/Lancer3/Hauler2/Nova3/Aegis4/Leviathan4/Specter4/Eidolon4）+ turret_socket_count。PlayerShip.turret_loadout空白位，set_turret_loadout按船型补齐/截断，installed_turrets读取`TurretHeadN/TurretMuzzleN`，aim_turrets_at将目标世界点转local后Basis.looking_at+slerp旋转head（近垂直换Right up）；apply_fit传turrets；ShipBuilder按socket数程序化生成TurretHead0..3(TurretBase cylinder/TurretCap sphere/双Barrel/Glow/Muzzle)。
+- Game turret_loadout:Array[String]/turret_cooldowns4/TURRET_RANGE_SCALE1.1；_resize_loadout_for_ship同样保留炮塔前缀、新船多出空位、少位炮塔回weapon_inventory；base_install_turret(index,weapon)库存>0/旧炮回库存/扣新/同步/save，base_remove_turret清位回库存，docked限定；save v3 turret_loadout，load校验/截断/溢出回库存/旧档空位；start_new_career空炮塔位；_base_launch_prologue重置cooldowns；_physics_process调用_update_turrets(delta)→优先target存活，否则_nearest_turret_target820；aim_turrets_at；非cruise时才逐installed炮塔：cooldown≤0、dist≤spec.range*1.1、energy≥power→CombatMath.lead_position→spawn friendly bolt（自身family/hull/shield/speed/range/power/material）、shots_fired++、cooldown=1/refire、闪光、音效；能量不足提示；空位不参与。
+- HudView右栏加“炮塔自动追踪 N/M 门 · 锁敌中/装备商炮塔位”；BaseMenu装备商在硬点后加“炮塔位 // TURRET SOCKETS”区域/共享库存安装按钮/已装卸下/状态；capture modes `turrets`（买粒子装炮塔→free patrol→自动开火8帧）与`outfitting`（滚动到硬点与炮塔区）。
+- 验收：纯21船socket1..4+旧全部硬点；runtime`_test_turret_combat`完整（见README/文档）；1292断言0失败；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；21张截图1440x900（新增turrets+重拍outfitting等）；本地exe冒烟（尺寸见提交说明，exe不上传/无release）；tag v2.6.0。
+- 下一轮：独立船模/专属炮位或10级武器/卖回/导弹硬点/手动炮塔视角；派系动态（移动巡逻舰/通缉/贿赂/商船护航）与星域扩量/终局仍P1。

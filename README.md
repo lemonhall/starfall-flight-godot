@@ -10,6 +10,7 @@
 6. **任务结构与原创主线（v2.3.0）**：随机合同由3增到6（时限速递/护航押运/航点巡查）；原创三幕六段《失重回声》跨开普勒→子午→灰烬→深渊；限时失败/合同货物/带合同过门/主线进度存档。见 [任务与主线设计](docs/missions-design.md)。
 7. **活世界（v2.4.0）**：每星域有阵营巡查哨与分辖区违禁品扫描/没收/罚款；自由飞行40秒随机遭遇两架掠夺者巡逻；每4周期确定性供给冲击与“银河快讯”；巡查哨HUD标记与禁运货红标。见 [活世界设计](docs/living-universe-design.md)。
 8. **武器硬点与逐炮改装（v2.5.0）**：每艘船4–12个硬点；装备商逐门买炮入库、安装/替换/换组/卸下；1–4火控组可混装，单次开火逐炮按各自型号伤害/弹速/射程/耗电/材质从自己炮口发射；Kestrel 8硬点默认保持双光子/脉冲/粒子/快子；硬点与库存存档、换船保留。见 [硬点设计](docs/hardpoints-design.md)。
+9. **独立炮塔/自动追踪（v2.6.0）**：每船1–4个独立炮塔位，装备商共享武器库存可装/卸；炮塔头独立旋转、自动锁敌/提前量、射程×1.1、按炮种耗主电容开火；巡航停火、无目标不射；HUD炮塔/锁敌状态；炮塔位存档与换船保留。见 [炮塔设计](docs/turrets-design.md)。
 
 飞行层按上游 C# / prefab 还原；上游只有飞控示例，没有战斗或生涯系统。详细对照、数值来源和边界见 [战斗设计](docs/combat-design.md) 与 [生涯设计](docs/career-design.md)。
 
@@ -53,6 +54,7 @@ cd E:\development\freelancer-flight-godot
 - **巡查哨与自由遭遇**：每星域1座阵营巡查哨（HUD菱形“巡查哨·NNNm”，320m扫描圈）；携带违禁品被查获时**没收全部违禁货、罚款当前信用点15%、对应阵营声望−0.08**，合法货保留；干净货物直接放行，18秒冷却。自由飞行（无合同且无敌机）每40秒可能出现**2架掠夺者巡逻队**，击毁正常掉落/声望但不计任务；有任务或遇敌时计时重置。
 - **装备商**：付费修船体（2 CR/点缺失）、购买 6 种补给/导弹、一次性升级（装甲 MkII、引力盾 MkII/MkIII、武器电容 MkII、货舱扩容）。**v2.5起新增“武器商与硬点”**：四种炮可逐门购入库存（光子1200 / 脉冲1800 / 粒子2400 / 快子3600 CR）；每艘船4–12硬点（Kestrel8、Peregrine10、Aegis12、Swift6、Mule4…），显示每个硬点的组/型号/伤害/耗电/射速；可卸下回库存、选目标火控组[1–4]、从库存安装到空槽、用“换组”循环、或用新炮替换旧炮（旧炮回库存）。空槽按钮按库存启用；未知型号/无库存/空槽卸下拒绝不扣款。**靠港不再免费回满**；新航程、换船、买升级才会按新容量回满对应状态。
 - **火控组与混合炮**：飞行中按1–4选火控组（HUD显示`主炮 [组号] 型号 ×已装门数`）。默认Kestrel仍组1=双光子、组2=双脉冲、组3=双粒子、组4=双快子，保持旧四炮基线；混装组按每门炮自己的伤害/弹速/射程/耗电/材质各自从对应硬点炮口开火，一轮耗电为总和；空组显示空槽，开火提示未安装且不耗能。默认Kestrel载入有8门已装武器；新船多余硬点空置可购炮填充，换船时装不下的炮进入库存不丢失（save v3 持久化）。
+- **独立炮塔**：每船1–4个炮塔位（Kestrel1、Mule2、Clydesdale3、Aegis4…），初始为空，可在装备商“炮塔位 // TURRET SOCKETS”用**共享武器库存**安装四种炮之一或卸下回库存；`TurretHead0..3`炮塔头独立slerp转向目标，`TurretMuzzle`随旋转更新。`_update_turrets`每物理步自动锁当前目标或820m内最近活跃掠夺者：各炮塔独立装填（1/refire），玩家距离≤射程×1.1，主电容≥该炮power，按自身炮种伤害/弹速发bolt，使用CombatMath提前量；消耗主电容/计入 shots_fired/有炮口闪光与轻音效；巡航或死亡/无目标不射；能量不足提示等回充；不占用1–4火控组。HUD右上方显示`炮塔自动追踪 N/M 门 · 锁敌中`或`· 装备商炮塔位`；save v3新增`turret_loadout`，换船保留前缀/溢出炮塔回库存，旧档空炮塔位。
 - **船商**：v2.0 扩为 **21 艘**，按价格从0到48,000：4艘轻型战机（Kestrel-IX、Swift-Arrow、Talon-III、Hermes-R）、7艘重型战机（Peregrine-II、Warden、Raptor-X、Tempest-ER、Lancer、Nova-Ark、Specter）、8艘货船（Mule、Clydesdale、Courier、Prospector、Packhorse、Caravan、Hauler、Leviathan）、2艘旗舰（Aegis、Eidolon）。除船体/护盾/电容/回充/货舱外，真实带 `航速×`/`转向×` 倍率、各自色板与比例外观（Kestrel 1.0/1.0 为基准）；例子：Swift 1.20/1.20、货舱15；Leviathan 0.78/0.68、货舱170；Eidolon 430船体/305盾/货舱75。旧船折价换购；买更便宜船会返还差额。`mass=100`、惯量和相机基准未改。
 - **发射坪**：离港/启动引擎（ESC）。没有合同时离港进入自由航行；有未完成合同时离港会把该合同从进度 0 重开（本切片不支持中途任务保存点）。
 
@@ -130,7 +132,7 @@ cd E:\development\freelancer-flight-godot
 ```
 
 - 启动/日志走 [tools/run_godot.ps1](tools/run_godot.ps1)（来自 `godot-game-dev` SKILL）：console exe、落盘日志、超时杀进程树。日志 `tests/logs/` 不入库。
-- `tests/run_tests.gd`：**1249 项断言，0 失败**（60 fps process / 50 Hz 物理）。覆盖：
+- `tests/run_tests.gd`：**1292 项断言，0 失败**（60 fps process / 50 Hz 物理）。覆盖：
   - 飞控：原版数值 oracle、50 Hz 阻尼、真实 RigidBody 4 秒加速/1 秒滑行、A/D 插值平滑二阶差分最大 0.187 px、相机 look-ahead 屏幕方向。
   - 战斗：手动提前量压 lead 命中 / 偏 200px 脱靶 / 离轴 24° 汇聚命中、三盾 ±20%、PULSE 破盾不溢出/船体1点、电容耗尽/回充/换炮不重置、护盾 8s 重启、F/G 消耗品/满值不浪费、Eraser→Javelin 两段、库存不串、来袭导弹/C 反制。
   - 生涯：商品两地买卖与利润（水 +120/5件、舰船零件 +60/5件）、钱/舱位不足拒绝、五项升级扣款/前置/实际容量、六种补给与上限、维修 160 CR、三船换购/折价/容量、三类任务真实槽位/进度/交付/错误基地、黑匣掉落+牵引、声望奖励/失败/击杀/贿赂门槛、基地服务冻结与离港重开、死亡保留/清空规则、标题继续/新航程、临时存档全字段往返。
@@ -140,8 +142,9 @@ cd E:\development\freelancer-flight-godot
   - **任务/主线 v2.3**：全32基地6条offers各类型合法（delivery/escort同星域目的地/货物/时限/brief含目的港；patrol3航点110m/180s）；delivery接取占2格sealed_case→目的港交付发1900→第二次时限到0.05失败alive/扣0.12/清货/不修77船体→R回Kepler；escort占1格escort_core+3敌required0→未清敌到目的港仍成功发2700；patrol无敌人3航点依序到点→到点后目标变返航→回Kepler发2200；campaign6段逐段：I-1跨域速递1跳/active+cargo保留/market+1→Meridian Tech stage1；I-2 target2黑匣→stage2；II-1 escort跨多跳/到cinder重刷[0,1,2]→stage3；II-2[3,4]杀3不推进杀4推进→stage4；自由飞Abyss Watch→III-1 patrol3点→stage5；III-2[1,4]终局→stage6/9500/campaign_complete/档案完成；campaign_stage存读档保留。
   - **活世界 v2.4**：纯规则：OFA禁light_arms/counterfeit、HELIOS禁tobacco、FRONTIER只禁alien_artifacts；8星域各1座faction一致320m巡查哨；runtime：Kepler OFA巡查哨带light_arms2+water3→轻武器/仿制软件类违禁没收、水保留、credits1000→850、ofa−0.08、scan_result seized、飞行员存活；cooldown重置后water3清关→cargo/credits/声望不变；自由飞行空合同设timer0.05等4帧→2掠夺者[0,1]生成、target非空、kill_goal0；advance_world(4)→ticks4/快讯周期#4/至少一本地库存偏离24；save→reset→load恢复ticks4、快讯文本、精确post-event stock map。
   - **硬点 v2.5**：纯：全21船hardpoint_count4..12/默认loadout长度/组0..3/Kestrel默认双光双脉冲双粒子双快子分布/4炮价格1200..3600；runtime：新档Kestrel8硬点空库存/组1双炮口；买Tachyon扣3600库存1、未知炮拒绝；装备页渲染；UI买Particle扣2400库存1；卸槽2光子回库存1、空槽再卸拒绝；库存Tachyon装槽2组1、player同步；零库存装槽3拒绝；槽3换组4次回组2/同步；UI卸Pulse回库存/装Particle到槽3组1/状态含火控组1；目标组选择器切1回0；离港后组1混装Photon+Tachyon+Particle=3门；一次开火3发不同family、shots+3、耗电6.8（100→93.2）；切已卸空的组3不发弹不耗能（88不变）；存档→改loadout/inventory→load精准恢复并重载player；旧v1档→7777/默认8炮/空库存；换Peregrine10保留8炮+2空槽/player10；换Swift6溢出2把Tachyon进库存/player6；旧1194断言全部保持。
-- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向/提前量、1–4 换炮、开火入口清掉 intro 3 机后回 Kepler 靠港。v2.5.0 实测：`state=victory kills=3/3 credits=2900 shots=136 hits=115 accuracy=84.6% time=37.5s wall_frames=1876`（默认Kestrel组1双光子基线不变；只走intro，新任务/主线/遭遇由断言驱动）。
-- `screenshots/`：**20 张**实际 Godot 4.7.2 Forward+ 抓图（1440×900）——19张旧图重拍 + 新增 `outfitting`；画面含装备商武器商店/4组按钮/各硬点属性与换组卸下、主炮×已装门数HUD、主线入口+6任务板+银河快讯、巡查哨/查获通知、禁运红标、限时速递、动态报价、巡航/贸易航道、星图/门环等；逐张检查中文、按钮与滚动。本地导出 exe 也跑过 `--capture-mode=outfitting` 硬点界面。
+  - **炮塔 v2.6**：纯：全21船turret_socket_count1..4（Kestrel1/Mule2/Clydesdale3/Aegis4）；runtime：新档Kestrel1空炮塔位无installed；买Particle入库1；非法位/零库存安装拒绝；装Particle槽0→粒子/库存清空/player同步/installed1；装备页卸载→库存粒子1/status已卸下、UI装回→库存空/status自动跟踪已启用；save/clear/load恢复炮塔+player；离Kepler设encounter timer0.05等6帧→2掠夺者[0,1]且target；炮塔自动发particle bolts≥1、shots增、电容<100、炮塔冷却>0；TurretHead0 quaternion离开rest；cruise=true等24帧→shots不再增，释放等10帧→恢复增；卸下回粒子1/空位再卸拒绝；重装→换Peregrine2炮塔位（粒子+空）/player2/installed1；买Tachyon装第2塔→installed2；换回Kestrel→turret_loadout1粒子/installed1/溢出Tachyon回库存1；旧1249断言全部保持。
+- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向/提前量、1–4 换炮、开火入口清掉 intro 3 机后回 Kepler 靠港。v2.6.0 实测：`state=victory kills=3/3 credits=2900 shots=136 hits=115 accuracy=84.6% time=37.5s wall_frames=1876`（默认Kestrel空炮塔位、组1双光子基线不变；只走intro，新任务/主线/遭遇/炮塔由断言驱动）。
+- `screenshots/`：**21 张**实际 Godot 4.7.2 Forward+ 抓图（1440×900）——20张旧图重拍 + 新增 `turrets`；画面含炮塔自动锁敌/自动开火与HUD“炮塔自动追踪 1/1 门·锁敌中”、装备商硬点1–8/炮塔位空槽安装按钮、主线入口+6任务板+银河快讯、巡查哨/查获通知、禁运红标、限时速递、动态报价、巡航/贸易航道、星图/门环等；逐张检查中文、按钮与滚动。本地导出 exe 也跑过 `--capture-mode=turrets` 炮塔战斗界面。
 - 复查记录：4.7.2 `--import` 日志无错误；全套断言 0 失败；自动通关 victory；导出 exe 退出 0 并产出 1440×900 截图。exe 不上传 GitHub（见上）。
 
 ## 手感校准与渲染平滑
@@ -152,13 +155,13 @@ A/D 横移的“只有自己飞船卡帧”已用物理插值修复：相机/尾
 
 ## 范围 / 未做的下一轮
 
-这是能完整循环的 Freelancer 向垂直切片，不是完整《自由枪骑兵》。v2.0 星系地基、v2.1旅行、v2.2动态经济、v2.3任务与主线、v2.4活世界、v2.5武器硬点与逐炮改装都已落地。对照原版的全量差距与行级说明见 [星系地基设计 §5](docs/galaxy-design.md)、[旅行设计](docs/travel-design.md)、[经济设计](docs/economy-design.md)、[任务与主线设计](docs/missions-design.md)、[活世界设计](docs/living-universe-design.md)、[硬点设计](docs/hardpoints-design.md) 与 [逐轮对齐复盘/优先级](docs/alignment-review.md)。仍未做：
+这是能完整循环的 Freelancer 向垂直切片，不是完整《自由枪骑兵》。v2.0 星系地基、v2.1旅行、v2.2动态经济、v2.3任务与主线、v2.4活世界、v2.5武器硬点与逐炮改装、v2.6独立炮塔都已落地。对照原版的全量差距与行级说明见 [星系地基设计 §5](docs/galaxy-design.md)、[旅行设计](docs/travel-design.md)、[经济设计](docs/economy-design.md)、[任务与主线设计](docs/missions-design.md)、[活世界设计](docs/living-universe-design.md)、[硬点设计](docs/hardpoints-design.md)、[炮塔设计](docs/turrets-design.md) 与 [逐轮对齐复盘/优先级](docs/alignment-review.md)。仍未做：
 
 - 星域数量仍低于原版全量（现8/原版约40+，32基地/原版100+）；没有贸易航道自动转向/自动入环、点对点自动驾驶、jump hole、到达门动画（到达后瞬间切场景）；自由航行随机遭遇存在但航道自动巡航仍不会遇袭；跃迁普通合同仍要求无active（主线/escort跨域allow_gate除外）。巡航与简化航道光环已做，见上。
-- v2.5已有4–12硬点/逐炮购买库存/安装替换换组/1–4混合火控组实际开火/换船保留/存档，但只有4种炮各1档（无1–10级武器梯度、无炮卖回、无导弹硬点/逐弹挂载）；**独立炮塔（旋转底座/自动跟踪/独立朝向弧）尚未实现**；无推进器改装、engine-kill/惯性漂移、水雷/鱼雷/巡航干扰弹。
+- v2.5/v2.6已有4–12硬点/逐炮购买库存/安装替换换组/1–4混合火控组实际开火/独立炮塔1–4位/旋转与自动跟踪/自动开火/存档，但只有4种炮各1档（无1–10级武器梯度、无卖回、无导弹硬点/逐弹挂载）；炮塔没有专属型号/独立弹药/遮挡射界弧/手动炮塔视角；无推进器改装、engine-kill/惯性漂移、水雷/鱼雷/巡航干扰弹。
 - Capture Prisoner / Destroy Loot / Kill Station 等剩余随机任务类型；Campaign没有独立NPC模型/对白轮播/过场/分支/配音，护航没有实体友军船；NPC商船实际运输/护航、可移动派系巡逻舰/通缉追捕/贿赂撤销通缉、盟友连带外交仍缺。周期供给事件与静态巡查哨/违禁品扫描已做（v2.4），但非NPC行为驱动的生产消费链。
 - 完整剧情战役、NPC 角色对白/配音、基地内部 3D 场景、多人联机。
-- 21艘座驾共享同一程序化基础外形，以21套色板/比例/航速·转向倍率/容量/**4–12硬点数量/额外炮管Pod**区分；硬点炮口位置目前各船共用模板，没有逐船独立模型、专属炮位布局或炮塔。原版每船模型/炮位/操控都不同，这里仍是简化。
+- 21艘座驾共享同一程序化基础外形，以21套色板/比例/航速·转向倍率/容量/**4–12硬点数量/额外炮管Pod/1–4炮塔位数量**区分；硬点和炮塔位置目前各船共用模板，炮塔模型也共用通用TurretHead模板；没有逐船独立模型、专属炮位布局或专属炮塔外观。原版每船模型/炮位/操控都不同，这里仍是简化。
 - 24商品/32基地库存/价格已动态（玩家交易+周期回补+每4周期确定性供给冲击并保存快讯），但没有生产消费链/NPC商船实时搬运；有巡查哨扫描/没收/罚款与交易禁运红标，但没有追捕/通缉/贿赂撤销/走私暗舱；4条声望，没有House全派系、动态派系外交或NPC商船护航。
 - 新数值/商品价格/任务/声望是原创归一化切片数据，只保留原版结构，不是零售版数据表。
 

@@ -190,7 +190,10 @@ func _test_career_catalog() -> void:
 			else:
 				loadout_valid = loadout_valid and String(hp_entry["weapon"]).is_empty()
 		_check(loadout_valid, "%s declares %d hardpoints and a valid default loadout" % [ship_id, hp_count])
+		var turret_count: int = int(CareerCatalog.SHIP_TURRETS.get(ship_id, -1))
+		_check(turret_count >= 1 and turret_count <= 4, "%s declares %d independent turret sockets" % [ship_id, turret_count])
 	_check(CareerCatalog.hardpoint_count("kestrel") == 8 and CareerCatalog.hardpoint_count("peregrine") == 10 and CareerCatalog.hardpoint_count("aegis") == 12, "hardpoint capacities vary by hull (Kestrel 8 / Peregrine 10 / Aegis 12)")
+	_check(CareerCatalog.turret_socket_count("kestrel") == 1 and CareerCatalog.turret_socket_count("mule") == 2 and CareerCatalog.turret_socket_count("clydesdale") == 3 and CareerCatalog.turret_socket_count("aegis") == 4, "turret socket capacities vary by hull (Kestrel 1 / Mule 2 / Clydesdale 3 / Aegis 4)")
 	var kestrel_slots: Array[Dictionary] = CareerCatalog.default_loadout("kestrel")
 	_check(String(kestrel_slots[0]["weapon"]) == "photon" and int(kestrel_slots[0]["group"]) == 0 and String(kestrel_slots[1]["weapon"]) == "photon" and int(kestrel_slots[2]["group"]) == 1 and String(kestrel_slots[2]["weapon"]) == "pulse" and String(kestrel_slots[6]["weapon"]) == "tachyon" and int(kestrel_slots[6]["group"]) == 3, "Kestrel default preserves twin Photon/Pulse/Particle/Tachyon in groups 1–4")
 	_check(CombatCatalog.weapon_price(CombatCatalog.PHOTON) == 1200 and CombatCatalog.weapon_price(CombatCatalog.PULSE) == 1800 and CombatCatalog.weapon_price(CombatCatalog.PARTICLE) == 2400 and CombatCatalog.weapon_price(CombatCatalog.TACHYON) == 3600, "four gun models have distinct shop prices")
@@ -351,6 +354,7 @@ func _test_runtime() -> void:
 	await _test_original_campaign(game, player)
 	await _test_living_universe(game, player)
 	await _test_hardpoint_outfitting(game, player)
+	await _test_turret_combat(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1934,3 +1938,74 @@ func _test_hardpoint_outfitting(game: Node, player: PlayerShip) -> void:
 	game.set("credits", 50000)
 	_check(bool(game.call("base_buy_ship", "peregrine")) and (game.get("weapon_loadout") as Array).size() == 10 and String((game.get("weapon_loadout") as Array)[8]["weapon"]).is_empty() and player.hardpoints.size() == 10, "switching to 10-hardpoint Peregrine keeps the 8 guns and adds two empty slots")
 	_check(bool(game.call("base_buy_ship", "swift")) and (game.get("weapon_loadout") as Array).size() == 6 and int((game.get("weapon_inventory") as Dictionary).get("tachyon", 0)) == 2 and player.hardpoints.size() == 6, "switching to 6-hardpoint Swift moves the two overflow Tachyon guns into inventory")
+
+
+func _test_turret_combat(game: Node, player: PlayerShip) -> void:
+	print("-- turret sockets: auto tracking, independent firing, cruise cutoff, persistence")
+	game.call("start_game", false)
+	await physics_frame
+	_check((game.get("turret_loadout") as Array).size() == 1 and String((game.get("turret_loadout") as Array)[0]).is_empty() and player.turret_loadout.size() == 1 and player.installed_turrets().is_empty(), "Kestrel starts with one empty turret socket and no installed turret")
+	var base_menu: BaseMenu = game.get("base_menu")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "clear intro to test turret outfitting and combat")
+	game.set("credits", 20000)
+	_check(bool(game.call("base_buy_weapon", "particle")) and int((game.get("weapon_inventory") as Dictionary).get("particle", 0)) == 1, "buy a Particle gun into shared weapon inventory for the turret")
+	_check(not bool(game.call("base_install_turret", 1, "particle")) and not bool(game.call("base_install_turret", 0, "tachyon")), "turret install rejects invalid socket and zero inventory stock")
+	_check(bool(game.call("base_install_turret", 0, "particle")) and String((game.get("turret_loadout") as Array)[0]) == "particle" and not (game.get("weapon_inventory") as Dictionary).has("particle") and String(player.turret_loadout[0]) == "particle" and player.installed_turrets().size() == 1, "installing Particle into turret socket 1 consumes inventory and arms the live turret")
+	base_menu._set_tab("equipment")
+	await process_frame
+	base_menu._on_remove_turret(0)
+	_check(String((game.get("turret_loadout") as Array)[0]).is_empty() and int((game.get("weapon_inventory") as Dictionary).get("particle", 0)) == 1 and base_menu._status.text.contains("已卸下"), "turret remove button returns the gun to shared inventory with status message")
+	base_menu._on_install_turret(0, "particle")
+	_check(String((game.get("turret_loadout") as Array)[0]) == "particle" and not (game.get("weapon_inventory") as Dictionary).has("particle") and base_menu._status.text.contains("自动跟踪已启用"), "turret install button mounts the gun back and reports auto-track enabled")
+
+	var temp_path: String = "user://starfall_test_turrets_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes turret loadout")
+	game.set("turret_loadout", [""])
+	_check(bool(game.call("_load_career")) and String((game.get("turret_loadout") as Array)[0]) == "particle" and String(player.turret_loadout[0]) == "particle" and (game.get("weapon_inventory") as Dictionary).is_empty(), "load restores turret weapon and reapplies to live ship")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and player.installed_turrets().size() == 1, "leaving Kepler begins free flight with an armed turret")
+	var bolts_before: int = (game.get("_friendly_bolts") as Array).size()
+	var shots_before: int = int(game.get("shots_fired"))
+	game.set("_encounter_timer", 0.05)
+	for i: int in 6:
+		await physics_frame
+	_check(_active_raider_slots(game) == [0, 1] and game.get("target") != null, "free patrol encounter provides two targets for turret auto-acquisition")
+	var turret_bolts: Array = []
+	for bolt: Dictionary in (game.get("_friendly_bolts") as Array).slice(bolts_before):
+		if String(bolt.get("family", "")) == "particle":
+			turret_bolts.append(bolt)
+	_check(int(game.get("shots_fired")) > shots_before and turret_bolts.size() >= 1, "armed turret automatically fires Particle bolts without a manual fire input")
+	_check(player.weapon_energy < 100.0 and float(game.get("turret_cooldowns")[0]) > 0.0, "turret shot spends main capacitor and sets its own refire cooldown")
+	var head: Node3D = player.visual.get_node("TurretHead0")
+	_check(absf(head.quaternion.dot(Quaternion.IDENTITY)) < 0.9999, "TurretHead0 rotates away from rest toward the acquired target")
+	player.cruise_enabled = true
+	await physics_frame
+	var shots_during_cruise_start: int = int(game.get("shots_fired"))
+	for i: int in 24:
+		await physics_frame
+	_check(int(game.get("shots_fired")) == shots_during_cruise_start, "cruise disables automatic turret firing")
+	player.cruise_enabled = false
+	var shots_after_cruise: int = int(game.get("shots_fired"))
+	for i: int in 10:
+		await physics_frame
+	_check(int(game.get("shots_fired")) > shots_after_cruise, "turret resumes auto fire after cruise is released")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.set("credits", 50000)
+	_check(bool(game.call("base_remove_turret", 0)) and not bool(game.call("base_remove_turret", 0)) and player.installed_turrets().is_empty() and int((game.get("weapon_inventory") as Dictionary).get("particle", 0)) == 1, "turret removal returns inventory; removing empty socket is refused")
+	_check(bool(game.call("base_install_turret", 0, "particle")), "reinstall turret for ship-swap transfer test")
+	_check(bool(game.call("base_buy_ship", "peregrine")) and (game.get("turret_loadout") as Array).size() == 2 and String((game.get("turret_loadout") as Array)[0]) == "particle" and String((game.get("turret_loadout") as Array)[1]).is_empty() and player.turret_loadout.size() == 2 and player.installed_turrets().size() == 1, "switching to 2-turret Peregrine keeps the armed turret and adds an empty socket")
+	_check(bool(game.call("base_buy_weapon", "tachyon")) and bool(game.call("base_install_turret", 1, "tachyon")) and player.installed_turrets().size() == 2, "Peregrine's second turret socket accepts a newly purchased Tachyon")
+	_check(bool(game.call("base_buy_ship", "kestrel")) and (game.get("turret_loadout") as Array).size() == 1 and String((game.get("turret_loadout") as Array)[0]) == "particle" and player.installed_turrets().size() == 1 and int((game.get("weapon_inventory") as Dictionary).get("tachyon", 0)) == 1, "switching back to 1-turret Kestrel keeps Particle turret and returns overflow Tachyon turret to inventory")

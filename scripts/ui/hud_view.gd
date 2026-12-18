@@ -304,6 +304,10 @@ func _draw_credits(w: float) -> void:
 		_format_time(float(game.mission_time)), int(game.call("cargo_used")), int(game.call("cargo_capacity")),
 		String(game.call("get_nav_short_text")),
 	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	var turret_installed: int = player.installed_turrets().size()
+	_text(Vector2(left, 229.0), "炮塔自动追踪  %d/%d 门%s" % [
+		turret_installed, player.turret_loadout.size(), "  ·  锁敌中" if turret_installed > 0 and game.target != null else "  ·  装备商炮塔位",
+	], 12, Color("#ffcf6a") if turret_installed > 0 else Color(MUTED, 0.9), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 
 
 func _draw_notices(w: float) -> void:

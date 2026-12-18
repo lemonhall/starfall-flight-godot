@@ -591,6 +591,38 @@ func _render_equipment(_sid: String) -> void:
 				install_button.pressed.connect(_on_install_weapon.bind(hardpoint_index, weapon_key))
 				hardpoint_row.add_child(install_button)
 		_content.add_child(hardpoint_row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("炮塔位  //  TURRET SOCKETS", 17, CYAN, true))
+	_content.add_child(_label("炮塔使用同一武器库存；装上后独立转向并自动锁定/提前量开火。射程为同型号×1.1、消耗主电容、不用鼠标瞄准；巡航、死亡或无目标时不射。Kestrel 1个炮塔位，重舰2–4个。", 12, MUTED, false, true))
+	for turret_index: int in (game.turret_loadout as Array).size():
+		var turret_weapon_id: String = String((game.turret_loadout as Array)[turret_index])
+		var turret_row := _row()
+		var turret_text := VBoxContainer.new()
+		turret_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not turret_weapon_id.is_empty():
+			var turret_spec: Dictionary = CombatCatalog.WEAPONS[StringName(turret_weapon_id)]
+			turret_text.add_child(_label("炮塔位 %02d  ·  %s  ·  自动锁敌" % [
+				turret_index + 1, CombatCatalog.weapon_display(StringName(turret_weapon_id)),
+			], 15, Color("#ffcf6a"), true))
+			turret_text.add_child(_label("转塔独立旋转 · 自动提前量 · 射程 %.0fm（×1.1） · 耗电 %.1f · 射速 %.2f/s" % [
+				float(turret_spec["range"]) * 1.1, float(turret_spec["power"]), float(turret_spec["refire"]),
+			], 12, MUTED))
+			turret_row.add_child(turret_text)
+			var remove_turret_button := _button("卸下炮塔", false, 96.0, 32.0, 13)
+			remove_turret_button.pressed.connect(_on_remove_turret.bind(turret_index))
+			turret_row.add_child(remove_turret_button)
+		else:
+			turret_text.add_child(_label("炮塔位 %02d  ·  空槽" % (turret_index + 1), 15, AMBER, true))
+			turret_text.add_child(_label("从武器库存装入门型炮；自动火力共享主电容，无需分到1–4组。", 12, MUTED))
+			turret_row.add_child(turret_text)
+			for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
+				var weapon_key: String = String(weapon_id)
+				var owned_count: int = int((game.weapon_inventory as Dictionary).get(weapon_key, 0))
+				var install_turret_button := _button(String(CombatCatalog.WEAPONS[weapon_id]["display_name"]).replace("炮", ""), false, 64.0, 32.0, 13)
+				install_turret_button.disabled = owned_count <= 0
+				install_turret_button.pressed.connect(_on_install_turret.bind(turret_index, weapon_key))
+				turret_row.add_child(install_turret_button)
+		_content.add_child(turret_row)
 
 
 func _on_select_weapon_group(group_index: int) -> void:
@@ -632,6 +664,24 @@ func _on_cycle_hardpoint_group(hardpoint_index: int) -> void:
 		_say("硬点 %02d 已换到火控组 %d。" % [hardpoint_index + 1, int(slot.get("group", 0)) + 1], GREEN)
 	else:
 		_say("换组失败：硬点为空或不在基地。", AMBER)
+	refresh()
+
+
+func _on_install_turret(socket_index: int, weapon_id: String) -> void:
+	if bool(game.call("base_install_turret", socket_index, weapon_id)):
+		_say("炮塔位 %02d 已安装 %s，自动跟踪已启用。" % [
+			socket_index + 1, CombatCatalog.weapon_display(StringName(weapon_id)),
+		], GREEN)
+	else:
+		_say("炮塔安装失败：空槽无效、库存没有这门炮或不在基地。", AMBER)
+	refresh()
+
+
+func _on_remove_turret(socket_index: int) -> void:
+	if bool(game.call("base_remove_turret", socket_index)):
+		_say("炮塔位 %02d 已卸下，炮回到武器库存。" % (socket_index + 1), GREEN)
+	else:
+		_say("炮塔卸下失败：该位为空或不在基地。", AMBER)
 	refresh()
 
 

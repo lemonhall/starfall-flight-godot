@@ -86,3 +86,15 @@
 **复盘（v2.5 后）：**
 
 - 从“四种全局按键武器”变成“逐门炮装在具体硬点、库存/商店/分组/混合实弹/持久/换船保留”，补上原作装备构筑的主干；但炮塔还没有独立旋转与自动跟踪，船模型也没有分船造型。下一步应做 **炮塔硬点/自动追踪炮塔 + 远程/视角差异** 或 **更独立船模与星域扩量**；再考虑武器等级/卖回/弹药细分、商船与通缉系统。P2 engine-kill/漂移/水雷/巡航干扰弹/NPC对话/多人保持。
+
+## v2.6 独立炮塔轮 — 做了什么 / 复盘后剩什么
+
+**做了（v2.5 复盘首选）：**
+
+- **1–4个独立炮塔位/船**：`SHIP_TURRETS` Kestrel1/Swift1/Talon1/Peregrine2/Mule2/Warden2/Clydesdale3/Courier2/Raptor2/Prospector2/Tempest3/Hermes2/Packhorse3/Caravan3/Lancer3/Hauler2/Nova3/Aegis4/Leviathan4/Specter4/Eidolon4；默认空（前向基线不变）；共享武器库存。装备商新增炮塔位区（显示已装型号/自动锁敌/射程×1.1/耗电/射速/卸下；空位4个按库存启用的安装按钮），`base_install_turret/base_remove_turret`及状态反馈；换船保留/溢出回库存；存档 `turret_loadout`（v3），旧档空炮塔位。
+- **独立旋转/自动开火**：`TurretHead0..3`程序化可旋转炮塔头（`TurretBase/TurretCap`+双炮管/发光口/muzzle）由ShipBuilder按船型socket数生成；`PlayerShip.aim_turrets_at`把世界目标转为局部方向并用quaternion slerp；`Game._update_turrets`自动锁当前target或820m内最近活跃掠夺者，逐炮塔cooldown、range×1.1、lead_position提前量、主电容耗电（不足提示等回充）、按炮种发bolt/材质/伤害/弹速/射程、shots_fired++、炮口闪光、较轻音效；无目标或巡航停火；HUD右栏新增“炮塔自动追踪 N/M 门 · 锁敌中/装备商炮塔位”。
+- **再补的边界**：炮塔是自动武器，不分1–4手动组；巡航只跟踪不开火，释放后恢复；装弧/遮挡/专属炮塔型号/独立弹药/手动炮塔视角/独立船模仍未做；炮塔模型共用模板，射程×1.1是相对前向同型号的主要差异。详见 [turrets-design.md](turrets-design.md)。
+
+**复盘（v2.6 后）：**
+
+- 玩家构筑现在有：前向枪硬点、共享武器库存/商店、四火控组混装、独立炮塔位/自动目标选择/旋转/装填/耗电；原版2003武器/炮塔结构主干已有简化版。下个最大缺口是 **21艘仍共享一个程序化基础外形（只有色板/比例/硬点数/额外Pod/炮塔位数量差异）** + 武器只有4种各1档（无10级梯度/卖回/导弹硬点）。接着是派系动态（移动巡逻舰/通缉/贿赂/商船护航）与星域扩量/终局。P2 engine-kill/漂移/水雷/巡航干扰弹/角色对白/多人保持。

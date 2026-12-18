@@ -136,6 +136,26 @@ static func build_player_ship(ship_id: String = "kestrel") -> Node3D:
 			MeshKit.part(root, "HardpointPod%02d" % hardpoint_index, MeshKit.cylinder(0.115, 0.075, 1.35, 8), gunmetal, hardpoint_position + Vector3(0.0, 0.0, 0.86), Vector3(90, 0, 0))
 			MeshKit.part(root, "HardpointRing%02d" % hardpoint_index, MeshKit.torus(0.075, 0.11, 8, 5), accent, hardpoint_position + Vector3(0.0, 0.0, 1.06), Vector3(90, 0, 0))
 
+	# Dorsal / flank turret heads. They rotate independently toward the current target.
+	var turret_positions: Array[Vector3] = [
+		Vector3(0.0, 0.95, -1.05), Vector3(0.0, 0.88, 1.35),
+		Vector3(-1.75, 0.70, 0.58), Vector3(1.75, 0.70, 0.58),
+	]
+	for turret_index: int in CareerCatalog.turret_socket_count(ship_id):
+		var turret_head := Node3D.new()
+		turret_head.name = "TurretHead%d" % turret_index
+		turret_head.position = turret_positions[turret_index]
+		root.add_child(turret_head)
+		MeshKit.part(turret_head, "TurretBase", MeshKit.cylinder(0.36, 0.42, 0.22, 12), gunmetal, Vector3.ZERO)
+		MeshKit.part(turret_head, "TurretCap", MeshKit.sphere(0.27, 0.36, 12, 6), accent, Vector3(0.0, 0.16, 0.0))
+		for barrel_side: int in [-1, 1]:
+			MeshKit.part(turret_head, "TurretBarrel%s" % ("L" if barrel_side < 0 else "R"), MeshKit.cylinder(0.055, 0.075, 1.15, 8), gunmetal, Vector3(float(barrel_side) * 0.13, 0.18, -0.50), Vector3(90, 0, 0))
+			MeshKit.part(turret_head, "TurretGlow%s" % ("L" if barrel_side < 0 else "R"), MeshKit.sphere(0.05, 0.10, 8, 4), glass_rim, Vector3(float(barrel_side) * 0.13, 0.18, -1.06))
+		var turret_muzzle := Marker3D.new()
+		turret_muzzle.name = "TurretMuzzle%d" % turret_index
+		turret_muzzle.position = Vector3(0.0, 0.18, -1.13)
+		turret_head.add_child(turret_muzzle)
+
 	var engine_light := OmniLight3D.new()
 	engine_light.name = "EngineLight"
 	engine_light.position = Vector3(0, 0.1, 5.4)

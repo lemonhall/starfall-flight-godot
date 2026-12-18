@@ -38,6 +38,11 @@ const SHIP_HARDPOINTS: Dictionary = {
 	"courier": 6, "raptor": 8, "prospector": 4, "tempest": 10, "hermes": 8, "packhorse": 6,
 	"caravan": 10, "lancer": 10, "hauler": 8, "nova": 10, "aegis": 12, "leviathan": 12, "specter": 12, "eidolon": 12,
 }
+const SHIP_TURRETS: Dictionary = {
+	"kestrel": 1, "swift": 1, "talon": 1, "peregrine": 2, "mule": 2, "warden": 2, "clydesdale": 3,
+	"courier": 2, "raptor": 2, "prospector": 2, "tempest": 3, "hermes": 2, "packhorse": 3,
+	"caravan": 3, "lancer": 3, "hauler": 2, "nova": 3, "aegis": 4, "leviathan": 4, "specter": 4, "eidolon": 4,
+}
 const SHIPS: Dictionary = {
 	"kestrel": {
 		"name": "KESTREL-IX", "role": "护航截击机", "class": "轻型战机",
@@ -440,6 +445,10 @@ static func ship_name(ship_id: String) -> String:
 
 static func hardpoint_count(ship_id: String) -> int:
 	return int(SHIP_HARDPOINTS.get(ship_id, 8))
+
+
+static func turret_socket_count(ship_id: String) -> int:
+	return int(SHIP_TURRETS.get(ship_id, 1))
 
 
 static func default_loadout(ship_id: String) -> Array[Dictionary]:

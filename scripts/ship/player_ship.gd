@@ -35,6 +35,7 @@ var collision_radius: float = COLLISION_RADIUS
 var selected_weapon: StringName = CombatCatalog.PHOTON
 var selected_group: int = 0
 var hardpoints: Array[Dictionary] = []
+var turret_loadout: Array[String] = []
 var shield_type: StringName = CombatCatalog.GRAVITON
 var shield_online: bool = true
 var shield_reboot_remaining: float = 0.0
@@ -81,6 +82,7 @@ var _override_boost: bool = false
 func _init() -> void:
 	if hardpoints.is_empty():
 		set_hardpoints(CareerCatalog.default_loadout("kestrel"))
+	set_turret_loadout([])
 
 
 func _ready() -> void:
@@ -376,6 +378,54 @@ func set_hardpoints(loadout: Array) -> void:
 	selected_weapon = group_weapon(selected_group)
 
 
+func set_turret_loadout(loadout: Array) -> void:
+	turret_loadout.clear()
+	for entry: Variant in loadout:
+		var turret_weapon: String = String(entry)
+		if not CombatCatalog.WEAPONS.has(StringName(turret_weapon)):
+			turret_weapon = ""
+		turret_loadout.append(turret_weapon)
+	var required_count: int = CareerCatalog.turret_socket_count(_visual_ship_id)
+	while turret_loadout.size() < required_count:
+		turret_loadout.append("")
+	if turret_loadout.size() > required_count:
+		turret_loadout.resize(required_count)
+
+
+func installed_turrets() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if visual == null:
+		return result
+	for turret_index: int in turret_loadout.size():
+		var turret_weapon: String = turret_loadout[turret_index]
+		if not CombatCatalog.WEAPONS.has(StringName(turret_weapon)):
+			continue
+		var head_node: Node = visual.get_node_or_null("TurretHead%d" % turret_index)
+		if head_node is Node3D:
+			var marker: Node = head_node.get_node_or_null("TurretMuzzle%d" % turret_index)
+			if marker is Node3D:
+				result.append({"index": turret_index, "weapon": StringName(turret_weapon), "muzzle": (marker as Node3D).global_position})
+	return result
+
+
+func aim_turrets_at(world_point: Vector3, delta: float) -> void:
+	if visual == null:
+		return
+	var local_point: Vector3 = visual.to_local(world_point)
+	for turret_index: int in turret_loadout.size():
+		var head: Node = visual.get_node_or_null("TurretHead%d" % turret_index)
+		if not head is Node3D:
+			continue
+		var to_target: Vector3 = local_point - (head as Node3D).position
+		if to_target.length_squared() < 0.001:
+			continue
+		var direction: Vector3 = to_target.normalized()
+		var up_vector: Vector3 = Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+		var desired_basis: Basis = Basis.looking_at(direction, up_vector)
+		var head_node := head as Node3D
+		head_node.quaternion = head_node.quaternion.slerp(desired_basis.get_rotation_quaternion(), clampf(delta * 9.0, 0.0, 1.0))
+
+
 func group_weapon(group: int) -> StringName:
 	for hardpoint: Dictionary in hardpoints:
 		if int(hardpoint.get("group", -1)) == group and not String(hardpoint.get("weapon", "")).is_empty():
@@ -551,6 +601,10 @@ func apply_fit(fit: Dictionary, refill: bool = true) -> void:
 		set_hardpoints(fit.get("hardpoints", []) as Array)
 	elif hardpoints.is_empty():
 		set_hardpoints(CareerCatalog.default_loadout(desired_ship))
+	if fit.has("turrets"):
+		set_turret_loadout(fit.get("turrets", []) as Array)
+	else:
+		set_turret_loadout(turret_loadout)
 	if refill:
 		repair()
 

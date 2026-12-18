@@ -37,6 +37,7 @@ const CHECKPOINT_FINE_RATE: float = 0.15
 const CHECKPOINT_REP_PENALTY: float = 0.08
 const FREE_PATROL_INTERVAL: float = 40.0
 const MARKET_EVENT_INTERVAL: int = 4
+const TURRET_RANGE_SCALE: float = 1.1
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -88,6 +89,8 @@ var ship_id: String = "kestrel"
 var upgrades: Dictionary = {}
 var weapon_loadout: Array[Dictionary] = []
 var weapon_inventory: Dictionary = {}
+var turret_loadout: Array[String] = []
+var turret_cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var reputation: Dictionary = {}
 var active_mission: Dictionary = {}
 var last_mission_result: Dictionary = {}
@@ -489,6 +492,10 @@ func start_new_career(_from_title: bool = false) -> void:
 	upgrades = {}
 	weapon_loadout = CareerCatalog.default_loadout(ship_id)
 	weapon_inventory = {}
+	turret_loadout.clear()
+	for _turret_index: int in CareerCatalog.turret_socket_count(ship_id):
+		turret_loadout.append("")
+	_reset_turret_cooldowns()
 	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
 	job_serial = 0
 	missions_completed = 0
@@ -525,6 +532,7 @@ func _base_launch_prologue() -> void:
 	player.set_controls_active(true)
 	_primary_cooldown = 0.0
 	_missile_cooldown = 0.0
+	_reset_turret_cooldowns()
 	_collision_cooldown = 0.0
 	_boundary_notice_cooldown = 0.0
 	_energy_notice_cooldown = 0.0
@@ -1824,6 +1832,7 @@ func base_bribe() -> bool:
 func _apply_career_fit(refill: bool = true) -> void:
 	var fit: Dictionary = CareerCatalog.compute_fit(ship_id, upgrades)
 	fit["hardpoints"] = weapon_loadout.duplicate(true)
+	fit["turrets"] = turret_loadout.duplicate()
 	player.apply_fit(fit, refill)
 
 
@@ -1840,6 +1849,16 @@ func _resize_loadout_for_ship(new_ship_id: String) -> void:
 		var weapon_id: String = String(old_loadout[index].get("weapon", ""))
 		if not weapon_id.is_empty():
 			weapon_inventory[weapon_id] = int(weapon_inventory.get(weapon_id, 0)) + 1
+	var target_turrets: int = CareerCatalog.turret_socket_count(new_ship_id)
+	var old_turrets: Array[String] = turret_loadout.duplicate()
+	while turret_loadout.size() < target_turrets:
+		turret_loadout.append("")
+	for index: int in range(target_turrets, old_turrets.size()):
+		var turret_weapon: String = old_turrets[index]
+		if not turret_weapon.is_empty():
+			weapon_inventory[turret_weapon] = int(weapon_inventory.get(turret_weapon, 0)) + 1
+	if turret_loadout.size() > target_turrets:
+		turret_loadout.resize(target_turrets)
 
 
 func base_buy_weapon(weapon_id: String) -> bool:
@@ -1903,6 +1922,42 @@ func base_cycle_hardpoint_group(hardpoint_index: int) -> bool:
 	return true
 
 
+func _reset_turret_cooldowns() -> void:
+	for turret_index: int in turret_cooldowns.size():
+		turret_cooldowns[turret_index] = 0.0
+
+
+func base_install_turret(socket_index: int, weapon_id: String) -> bool:
+	if state != "docked" or socket_index < 0 or socket_index >= turret_loadout.size():
+		return false
+	var key: String = String(StringName(weapon_id))
+	if not CombatCatalog.WEAPONS.has(StringName(key)) or int(weapon_inventory.get(key, 0)) <= 0:
+		return false
+	var old_weapon: String = turret_loadout[socket_index]
+	if not old_weapon.is_empty():
+		weapon_inventory[old_weapon] = int(weapon_inventory.get(old_weapon, 0)) + 1
+	weapon_inventory[key] = int(weapon_inventory[key]) - 1
+	if int(weapon_inventory[key]) <= 0:
+		weapon_inventory.erase(key)
+	turret_loadout[socket_index] = key
+	_apply_career_fit(false)
+	save_career()
+	return true
+
+
+func base_remove_turret(socket_index: int) -> bool:
+	if state != "docked" or socket_index < 0 or socket_index >= turret_loadout.size():
+		return false
+	var old_weapon: String = turret_loadout[socket_index]
+	if old_weapon.is_empty():
+		return false
+	weapon_inventory[old_weapon] = int(weapon_inventory.get(old_weapon, 0)) + 1
+	turret_loadout[socket_index] = ""
+	_apply_career_fit(false)
+	save_career()
+	return true
+
+
 func has_save() -> bool:
 	return save_enabled and FileAccess.file_exists(save_path)
 
@@ -1921,6 +1976,7 @@ func save_career() -> bool:
 		"upgrades": upgrades.duplicate(),
 		"weapon_loadout": weapon_loadout.duplicate(true),
 		"weapon_inventory": weapon_inventory.duplicate(),
+		"turret_loadout": turret_loadout.duplicate(),
 		"shield_batteries": player.shield_batteries,
 		"nanobots": player.nanobots,
 		"countermeasures": countermeasures,
@@ -1997,6 +2053,21 @@ func _load_career() -> bool:
 					weapon_inventory[extra_weapon] = int(weapon_inventory.get(extra_weapon, 0)) + 1
 	else:
 		weapon_loadout = CareerCatalog.default_loadout(ship_id)
+	turret_loadout = []
+	var saved_turrets: Variant = data.get("turret_loadout", [])
+	var turret_slots: int = CareerCatalog.turret_socket_count(ship_id)
+	for turret_index: int in turret_slots:
+		var loaded_turret: String = ""
+		if saved_turrets is Array and turret_index < (saved_turrets as Array).size():
+			var turret_candidate: String = String((saved_turrets as Array)[turret_index])
+			if CombatCatalog.WEAPONS.has(StringName(turret_candidate)):
+				loaded_turret = turret_candidate
+		turret_loadout.append(loaded_turret)
+	if saved_turrets is Array:
+		for turret_index: int in range(turret_slots, (saved_turrets as Array).size()):
+			var overflow_turret: String = String((saved_turrets as Array)[turret_index])
+			if CombatCatalog.WEAPONS.has(StringName(overflow_turret)):
+				weapon_inventory[overflow_turret] = int(weapon_inventory.get(overflow_turret, 0)) + 1
 	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
 	for faction: String in CareerCatalog.FACTION_ORDER:
 		reputation[faction] = clampf(float((data.get("reputation", {}) as Dictionary).get(faction, reputation[faction])), -1.0, 1.0)
@@ -2162,6 +2233,7 @@ func _physics_process(delta: float) -> void:
 	_update_mission_runtime(delta)
 	_update_checkpoint_scans(delta)
 	_update_free_patrol_encounter(delta)
+	_update_turrets(delta)
 	if _capture_auto_fire or Input.is_action_pressed("fire_primary"):
 		_fire_primary()
 	_update_laser_bolts(delta)
@@ -2268,6 +2340,67 @@ func _ensure_target_valid() -> void:
 # ---------------------------------------------------------------------------
 # Player weapons
 # ---------------------------------------------------------------------------
+
+
+func _nearest_turret_target(max_distance: float) -> RaiderShip:
+	var best: RaiderShip = null
+	var best_distance: float = max_distance
+	for raider: RaiderShip in enemies:
+		if not raider.alive or not raider.active:
+			continue
+		var distance: float = player.global_position.distance_to(raider.global_position)
+		if distance < best_distance:
+			best = raider
+			best_distance = distance
+	return best
+
+
+func _update_turrets(delta: float) -> void:
+	if player == null or not player.alive:
+		return
+	for turret_index: int in turret_cooldowns.size():
+		turret_cooldowns[turret_index] = maxf(0.0, turret_cooldowns[turret_index] - delta)
+	var aim_target: RaiderShip = null
+	if target is RaiderShip and (target as RaiderShip).alive:
+		aim_target = target as RaiderShip
+	else:
+		aim_target = _nearest_turret_target(820.0)
+	if aim_target != null:
+		player.aim_turrets_at(aim_target.global_position, delta)
+	else:
+		player.aim_turrets_at(player.global_position + player.get_forward() * 700.0, delta)
+	if aim_target == null or player.cruise_enabled:
+		return
+	var installed: Array[Dictionary] = player.installed_turrets()
+	for row: Dictionary in installed:
+		var socket_index: int = int(row["index"])
+		if socket_index < 0 or socket_index >= turret_cooldowns.size() or turret_cooldowns[socket_index] > 0.0:
+			continue
+		var turret_weapon: StringName = row["weapon"]
+		var tr_spec: Dictionary = CombatCatalog.WEAPONS[turret_weapon]
+		var origin: Vector3 = row["muzzle"]
+		if player.global_position.distance_to(aim_target.global_position) > float(tr_spec["range"]) * TURRET_RANGE_SCALE:
+			continue
+		if player.weapon_energy < float(tr_spec["power"]):
+			if _energy_notice_cooldown <= 0.0:
+				_energy_notice_cooldown = 1.2
+				_add_notice("炮塔电容不足  //  松开主炮或切低耗组让电容回充", COLOR_AMBER, 1.6)
+			continue
+		var aim_point: Vector3 = CombatMath.lead_position(origin, aim_target.global_position, aim_target.velocity, float(tr_spec["speed"]))
+		var direction: Vector3 = (aim_point - origin).normalized()
+		if not player.consume_weapon_energy(float(tr_spec["power"])):
+			break
+		_spawn_laser_bolt(
+			true, origin, direction, float(tr_spec["speed"]),
+			float(tr_spec["hull_damage"]), float(tr_spec["shield_damage"]),
+			turret_weapon, float(tr_spec["range"]) / float(tr_spec["speed"]),
+			_player_weapon_materials.get(turret_weapon, _player_bolt_material)
+		)
+		shots_fired += 1
+		turret_cooldowns[socket_index] = 1.0 / maxf(float(tr_spec["refire"]), 0.01)
+		_spawn_flash(origin, Color(tr_spec["ui_color"], 0.82), 0.14, 0.9, 0.06)
+		if audio != null:
+			audio.play("laser", 0.78 + float(socket_index) * 0.05, -9.0)
 
 
 func _fire_primary() -> void:
@@ -3267,6 +3400,18 @@ func _run_capture() -> void:
 			await _wait_process_frames(10)
 			base_menu._scroll.scroll_vertical = 100000
 			await _wait_process_frames(14)
+		"turrets":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			credits = 20000
+			base_buy_weapon("particle")
+			base_install_turret(0, "particle")
+			leave_base()
+			await _wait_physics_frames(4)
+			_encounter_timer = 0.05
+			await _wait_physics_frames(8)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)
