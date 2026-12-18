@@ -217,7 +217,7 @@ static func missile_display(missile_id: StringName) -> String
 - [x] Godot 4.7.2 `--import` 日志无错误；headless 全量测试 **143 项 0 失败**；60 fps process / 50 Hz 回归通过。
 - [x] 重拍 `title/help/flight/combat/pause/victory/dead`（实际抓图 1440×900）并实际看图：帮助页 14 行键位 + 两行提示不重叠；目标盾型/弱点/容量、当前炮与统计、三类弹库存/消耗品计数可读；死亡页“护盾离线 8.0s后重启”正常。
 - [x] 重导出 `build/STARFALL.exe`（109,438,352 bytes）；导出版 `--capture-mode=combat` 以 0 退出并产出 1440×900 截图，实际看过是新 HUD；README 已更新并指明未做的 P2。
-- [ ] 提交 main、打新 tag（不移动 `checkpoint-2026-12-18-good-feel` 和 `v1.0.1`）、GitHub Release + exe 资产、回读上传状态。
+- [x] 提交 main（`7e66f96`）、打新 annotated tag `v1.1.0`（不移动 `checkpoint-2026-12-18-good-feel` 和 `v1.0.1`）、GitHub Release + `STARFALL.exe`（109,438,352 bytes，asset state `uploaded`）。
 
 ## 6. 主要风险
 
