@@ -8,7 +8,7 @@ extends Node3D
 @export var horizontal_turn_angle: float = 5.0
 @export var vertical_turn_up_angle: float = 2.0
 @export var vertical_turn_down_angle: float = 10.0
-@export var camera_offset: Vector3 = Vector3(0.0, 6.73, 26.0)
+@export var camera_offset: Vector3 = Vector3(0.0, 6.73, 26.42)
 
 var ship: PlayerShip
 var look_rig: Node3D
@@ -26,9 +26,9 @@ func _ready() -> void:
 	add_child(look_rig)
 	camera = Camera3D.new()
 	camera.name = "MainCamera"
-	camera.fov = 66.0
-	camera.near = 0.15
-	camera.far = 12000.0
+	camera.fov = 60.0
+	camera.near = 1.0
+	camera.far = 10000.0
 	camera.position = camera_offset
 	camera.current = true
 	look_rig.add_child(camera)
@@ -92,7 +92,11 @@ func _process(delta: float) -> void:
 		vertical = vertical_turn_up_angle * mouse_screen_y
 	else:
 		vertical = vertical_turn_down_angle * mouse_screen_y
-	var target_look: Quaternion = Quaternion.from_euler(Vector3(deg_to_rad(vertical), deg_to_rad(-horizontal), 0.0))
+	# Unity rotates its look-ahead rig by (-vertical, -horizontal, 0). The
+	# camera also moves from -Z to +Z in Godot: the pitch sign therefore stays
+	# positive here while the yaw sign flips. Without that flip the camera
+	# swings left when the pilot steers right, fighting the hand.
+	var target_look: Quaternion = Quaternion.from_euler(Vector3(deg_to_rad(vertical), deg_to_rad(horizontal), 0.0))
 	look_rig.quaternion = look_rig.quaternion.slerp(target_look, alpha).normalized()
 	_look_at_ship_horizon()
 

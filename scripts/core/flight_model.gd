@@ -18,10 +18,10 @@ var pitch: float = 0.0
 var yaw: float = 0.0
 var roll: float = 0.0
 var strafe: float = 0.0
-var throttle: float = 0.65
+var throttle: float = 0.0
 
 
-func reset(start_throttle: float = 0.65) -> void:
+func reset(start_throttle: float = 0.0) -> void:
 	pitch = 0.0
 	yaw = 0.0
 	roll = 0.0
@@ -44,11 +44,8 @@ func bank_angle_degrees(ship_transform: Transform3D, camera_up: Vector3) -> floa
 	var forward: Vector3 = -ship_transform.basis.z.normalized()
 	var ship_up: Vector3 = ship_transform.basis.y.normalized()
 	var level_up: Vector3 = camera_up.normalized()
-	# Keep the reference exactly perpendicular to the rotation axis.
-	level_up = level_up - forward * level_up.dot(forward)
-	if level_up.length_squared() < 0.000001:
-		return 0.0
-	level_up = level_up.normalized()
+	# Unity's Vector3.SignedAngle(transform.up, upVector, transform.forward)
+	# negated into the pilot-centric "positive = bank right" convention.
 	var sine_term: float = level_up.cross(ship_up).dot(forward)
 	var cosine_term: float = level_up.dot(ship_up)
 	return rad_to_deg(atan2(sine_term, cosine_term))
@@ -99,10 +96,13 @@ func update_from_screen(
 		wheel_delta: float,
 		strafe_axis: float
 ) -> void:
-	var goto_position: Vector3 = (
-		camera.project_ray_origin(mouse_screen_pos)
-		+ camera.project_ray_normal(mouse_screen_pos) * 1000.0
-	)
+	# Camera.ScreenToWorldPoint sets a camera-space depth of 1000, not a ray
+	# length of 1000. The off-axis difference is small but affects the steering
+	# parallax, so reproduce the depth-plane projection exactly.
+	var ray_origin: Vector3 = camera.project_ray_origin(mouse_screen_pos)
+	var ray_direction: Vector3 = camera.project_ray_normal(mouse_screen_pos)
+	var forward_depth: float = maxf(ray_direction.dot(-camera.global_basis.z.normalized()), 0.001)
+	var goto_position: Vector3 = ray_origin + ray_direction * (1000.0 / forward_depth)
 	steer_towards(ship_transform, goto_position)
 	bank_relative_to_up(ship_transform, camera_up, mouse_screen_pos.x, viewport_size.x)
 	update_controls(dt, throttle_axis, wheel_delta, strafe_axis)

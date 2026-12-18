@@ -23,7 +23,7 @@ if (Select-String -Path @($importLog, "$importLog.err") -Pattern "SCRIPT ERROR|P
 }
 
 Write-Host "== Unit + scene integration tests =="
-& $runner -ProjectDir $PSScriptRoot -GodotExe $Godot -Headless -GodotArgs "--fixed-fps 60 --script res://tests/run_tests.gd" -TimeoutSec 180 -LogPath (Join-Path $logs "tests.log")
+& $runner -ProjectDir $PSScriptRoot -GodotExe $Godot -Headless -GodotArgs "--fixed-fps 50 --script res://tests/run_tests.gd" -TimeoutSec 180 -LogPath (Join-Path $logs "tests.log")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $testLog = Join-Path $logs "tests.log"
 if (Select-String -Path @($testLog, "$testLog.err") -Pattern "SCRIPT ERROR|Parse Error|Compile Error|ERROR:" -Quiet) {
@@ -33,7 +33,7 @@ Get-Content $testLog | Select-Object -Last 1
 
 if (-not $SkipPlaythrough) {
     Write-Host "== Bot-piloted full sortie =="
-    & $runner -ProjectDir $PSScriptRoot -GodotExe $Godot -Headless -GodotArgs "--fixed-fps 60 --script res://tests/playthrough.gd" -TimeoutSec 180 -LogPath (Join-Path $logs "playthrough.log")
+    & $runner -ProjectDir $PSScriptRoot -GodotExe $Godot -Headless -GodotArgs "--fixed-fps 50 --script res://tests/playthrough.gd" -TimeoutSec 180 -LogPath (Join-Path $logs "playthrough.log")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $playLog = Join-Path $logs "playthrough.log"
     if (Select-String -Path @($playLog, "$playLog.err") -Pattern "SCRIPT ERROR|Parse Error|Compile Error|ERROR:" -Quiet) {

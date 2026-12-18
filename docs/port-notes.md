@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `Scripts/Ship/ShipInput.cs` | `scripts/core/flight_model.gd` | 鼠标投影追点、双通道姿态指令、坡度、油门/滚轮/横移；纯函数形态便于无头测试 |
 | `Scripts/Ship/Ship.cs` | `scripts/ship/player_ship.gd` | 把飞行输入施加到真实 `RigidBody3D` |
-| `Scripts/Ship/ShipPhysics.cs` | `scripts/ship/player_ship.gd` 的力/力矩段 | `linearForce`、`angularForce` 的比例关系保留后重新按 Godot 单位校准 |
+| `Scripts/Ship/ShipPhysics.cs` | `scripts/core/ship_dynamics.gd`、`scripts/ship/player_ship.gd` 的力/力矩段 | 直接采用原始力、力矩、质量、线/角阻尼；Godot 无内建阻尼，手动每步复现 Unity `1/(1+drag·dt)` |
 | `Scripts/Camera/CameraRig.cs` | `scripts/camera/flight_camera_rig.gd` | 水平/俯仰跟随、相机 look-ahead 机架、查看前方一点 |
 | `Scripts/Camera/SimpleCameraRig.cs` | `flight_camera_rig.gd` 的 `snap()` / 基座跟随 | 机架只继承机头的 pitch/yaw，不跟 roll |
 | `Scripts/Utils/SmoothDamp.cs` | `flight_camera_rig.gd` 的 `1 - exp(-smoothSpeed * dt)` | 与源码相同的指数 Slerp |
@@ -30,7 +30,7 @@
 2. 把该航点变换到 ship local；local x 产生 yaw（clamp 到 [-1,1]），local y 产生 pitch。Godot 的 `-Z` 是前方，因此这里的符号约定是：正 yaw 向右、正 roll 向右；写入局部力矩时分别对应 `-Y`、`-Z`。
 3. 坡度：`bankInfluence = clamp((mouseX - w/2)/(w/2), -1, 1) * throttle`，目标坡度角 = `bankInfluence * 35°`。当前坡度是“从相机 up 到 ship up、绕 ship forward 的带符号角”。`error = target - current`，`roll = clamp(errorDeg * 0.1, -1, 1) * rollSensitivity`。怠速时目标坡度为 0，所以机头还能 yaw、机身却会自动回平。
 4. 油门：W 的目标是 1，S 的目标是0，`move_toward` 速度每秒 0.5；滚轮增量直接加并 clamp 到 [0,1]（Godot 每个 wheel notch 记 +0.1，对应 Unity 的 `Mouse ScrollWheel`）。
-5. A/D 直接给 local X 的横移指令。
+5. A/D 经 InputManager 的 Button 轴平滑（gravity 3、sensitivity 3、snap）后给 local X 的横移指令；按住约 0.33 s 到满偏，松开约 0.33 s 回零。
 
 主要来源：上游 `ShipInput.cs:50-142`。相机来源 `CameraRig.cs:41-90`。
 
@@ -40,21 +40,24 @@
 
 - `global_position` 每帧贴住飞船；`global_basis.y` 只从机头 forward 重建 yaw/pitch 分量，再以指数 Slerp 跟随，因此不会跟随机身滚转。这就是为什么同样 35° 的 bank 在画面上看得出来。
 - 鼠标归一化到 [-1,1]，水平 look-ahead 5°，鼠标上方最大 10°、下方最大 2°（采用 `ComplexCameraRig.prefab` 的 5/2/10，不是脚本类默认 15/5/15）。
-- 相机本地偏移 `(0, 6.73, 26.0)`：Y、距离由上游相机预制体 `(0, 6.73, -26.42)` 改到右手/Godot forward = -Z 坐标系。
+- 相机本地偏移 `(0, 6.73, 26.42)`：Y、距离取上游场景覆盖后的 `(0, 6.73, -26.42)`，Z 翻到 Godot forward = -Z 一侧。FOV 60、near 1、far 10000 与 prefab 一致。
+- look-ahead 的 yaw 在 Godot 中取正号、pitch 取正号；照抄 Unity 的 yaw 负号会让镜头与鼠标方向相反。回归测试直接投影飞船屏幕坐标检查“鼠标右移 → 相机在飞船右侧、飞船在画面左移”。
 - 相机每帧看向舰首正前方 100 单位处，up 取 look-ahead 机架自身的 up。源码见 `CameraRig.cs:84-89`。
 
-## 物理参数：哪些数值搬了，哪些重新校准
+## 物理参数：改用上游刚体语义
 
 上游 `PlayerShip.prefab`：`Rigidbody` 质量 100、重力关、Unity 旧版 Drag 2 / Angular Drag 5；`ShipPhysics`：`linearForce=(100,100,200)`、`angularForce=(100,100,100)`、`forceMultiplier=100`、`reverseMultiplier=1`。
 
-Godot 不使用 Unity 5.x 的 `AddRelativeForce(... ForceMode.Force)` 线性阻尼历史，也没有 Unity 的自动惯量张量语义。直接照抄 2,000,000 N 会把这里 10 米级机模变成乱飞的弹珠。因此保留的是**比例与手感目标**：
+第一次移植把 2/5 的阻尼和手选角速度当成了“差不多”，这是手感发木、镜头反甩的主要原因，现已整体撤回。本轮按 prefab + 碰撞体完整恢复：
 
-- 质量 100、`gravity_scale=0`、`inertia=(1,1,1)`，无碰撞层（碰撞由世界脚本统一处理）。
-- `linear_damp=0.62`；前进最大加速度 55，横移 24（约 2.3:1，对应上游 200:100 的纵向/横向比）。稳态满油门速度约 89 m/s。
-- `angular_damp=4.2`；满杆稳态势：pitch 1.15 rad/s、yaw 1.0 rad/s、roll 2.3 rad/s。roll 误差 10° 就饱和，和 `ShipInput.cs:100` 的 0.1 增益一致。
-- 额外加力 = 1.9 倍前进推力并额外耗 `boost`，最高约 168 m/s。这是新增游戏层，不属于上游。
+- `ProjectSettings` 物理频率是 **50 Hz**，对应 `TimeManager.asset` 的 Fixed Timestep 0.02。
+- 质量 100、重力 0；Godot 内建 `linear_damp` / `angular_damp` 置 0。`PlayerShip` 每步先给当前速度乘 `r=1/(1+D·dt)`，并给本步力/力矩也乘 `r`；Godot 再积分后等价于 Unity 的 `v'=(v+F/m·dt)/(1+D·dt)`。
+- 质量 100 + 原始线性力 → 满油门前向稳态 100 m/s、横移稳态 50 m/s。
+- 七个原始 Collider（5 Cube + 2 Capsule）按体积分质量；数值积分得体轴惯量 `(Ixx,Iyy,Izz)=(769.8,1131.3,412.7) kg·m²`、质心 `(0,-0.012,+1.288)`（Godot 坐标）。原始 `angularForce*100` 下满杆稳态为 pitch 2.60 / yaw 1.77 / roll 4.85 rad/s。
+- 新增加力层 = 1.9 倍前进推力；终端 190 m/s。它是游戏层，不属于上游。
+- 上游初始 throttle=0，任务也从 0 开始，按住 W 后按 0.5/s 拉满；稳定飞行要求 0.33 s 的 A/D 轴平滑也一并补上。
 
-结论：控制律和相机关系是可逐式对照的移植；原始力数字不是。若你更喜欢原示例那种更“轻”的手感，先改 `FlightModel` 的灵敏度和 `PlayerShip` 顶部常数，它们都集中在一处。
+完整推导、惯量分项和第一版错误对照见 [upstream-flight-analysis.md](upstream-flight-analysis.md)。
 
 ## 新增的游戏层
 
@@ -65,15 +68,17 @@ Godot 不使用 Unity 5.x 的 `AddRelativeForce(... ForceMode.Force)` 线性阻�
 - 合同闭环：5 目标（4 普通 + 1 头目）、打捞核心、信用点、结算与失败/重开。
 - HUD / 菜单 / 中文简报：完全矢量绘制；字体取系统 `Microsoft YaHei UI` / `Bahnschrift`，不打包微软字体文件。
 - 程序化视觉：`ship_builder.gd`、`mesh_kit.gd`、`asteroid_field.gd`、`relay_station.gd`，天空和行星是 `shaders/` 内的程序化着色器。
+- 速度感：`engine_trails.gd` 复现原版双 TrailRenderer 的 2 秒白色带状尾迹（宽度 0.517→1 ×2、alpha 0→0.549→0）。
 - 声音：`audio_director.gd` 在启动时把正弦/噪声/包络合成 `AudioStreamWAV`，包括引擎循环与 8 秒氛围音乐 loop。
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。当前结果：单元 + 场景 49 项全过；自动通关 `victory`，5/5 击毁，约 15 秒航时。
-- `run_tests.ps1` 现在走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。当前结果：单元 + 场景 **78 项全过**；新物理下自动通关 `victory`，5/5 击毁，约 36 秒航时，护盾 64 / 船体 100。
+- `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 50 --script ...`）在 `--` 前，游戏参数在 `--` 后。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
 - 仅支持键鼠；未做手柄映射。中文依赖系统字体回退，非 Windows 平台如缺字体需要换成自己的字体资源。
 - 上游许可证的 “not sold on Unity Asset Store” 条款已保留在 `THIRD_PARTY_NOTICES.md`。本项目未打包任何上游二进制资产。
 - 最终使用 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；它的 `editor_data\export_templates\4.7.2.stable` 自带 Windows 模板。`build/STARFALL.exe` 用这个 console exe 导出，实际启动后以 0 退出并产出 `--capture-mode=title` 截图；没有再把 4.6 模板的产物当作交付物。
 - 导出 exe 在重定向 stdio 跑自动截图时仍会打几条 `user://logs` / 根证书读取告警（无视觉或玩法影响，退出码 0、截图成功），通过资源管理器双击没有控制台窗口。源工程和自动测试没有这些告警。
 - 流程教训来自 `godot-procedural-arpg` SKILL：别用没有超时的直连管道；引擎参数和游戏参数必须分清 `--` 边界；每次改动补“import/解析日志干净 + 全量自动测试 + 截图实际看”三套证据，并先确认目标 Godot 版本。
+- 手感回归指标已固化在测试里：力/力矩/50 Hz/稳态速度/角速度/旧版阻尼因子/横移轴平滑；真实 RigidBody3D 4 秒满油门实测约 99.4 m/s、1 秒滑行后约 14.0 m/s；相机 look-ahead 的两个方向用屏幕投影实测。

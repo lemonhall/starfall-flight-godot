@@ -27,6 +27,7 @@ func _run() -> void:
 	print("== STARFALL headless tests ==")
 	_test_flight_model()
 	_test_combat_math()
+	_test_upstream_dynamics_reference()
 	await _test_runtime()
 	print("== RESULT: %d passed, %d failed ==" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -90,6 +91,27 @@ func _test_combat_math() -> void:
 	_check(radar.is_equal_approx(Vector2(10, 30)), "radar maps forward to screen-up")
 
 
+func _test_upstream_dynamics_reference() -> void:
+	print("-- upstream rigid-body reference numbers")
+	_check(int(ProjectSettings.get_setting("physics/common/physics_ticks_per_second")) == 50, "physics tick rate matches Unity Fixed Timestep 0.02 s")
+	_check(ShipDynamics.local_force(0.0, 1.0).is_equal_approx(Vector3(0.0, 0.0, -20000.0)), "full throttle maps to Unity's 200 * 100 forward force")
+	_check(ShipDynamics.local_force(1.0, 0.0).is_equal_approx(Vector3(10000.0, 0.0, 0.0)), "full strafe maps to Unity's 100 * 100 lateral force")
+	_check(ShipDynamics.local_torque(1.0, 0.0, 0.0).is_equal_approx(Vector3(10000.0, 0.0, 0.0)), "pitch torque is 100 * 100 around +X")
+	_check(ShipDynamics.local_torque(0.0, 1.0, 0.0).is_equal_approx(Vector3(0.0, -10000.0, 0.0)), "right yaw torque is around -Y in Godot")
+	_check(ShipDynamics.local_torque(0.0, 0.0, 1.0).is_equal_approx(Vector3(0.0, 0.0, -10000.0)), "right roll torque is around -Z in Godot")
+	_check(_near(ShipDynamics.steady_forward_speed(1.0), 100.0, 0.01), "full throttle steady speed is 100 m/s")
+	_check(_near(ShipDynamics.steady_forward_speed(0.5), 50.0, 0.01), "half throttle steady speed is 50 m/s")
+	_check(_near(ShipDynamics.steady_forward_speed(1.0, 1.9), 190.0, 0.02), "game-layer afterburner scales terminal speed to 190 m/s")
+	_check(_near(ShipDynamics.steady_angular_rate(1.0, 0), 2.5981, 0.002), "composite inertia gives 2.60 rad/s steady pitch authority")
+	_check(_near(ShipDynamics.steady_angular_rate(1.0, 1), 1.7680, 0.002), "composite inertia gives 1.77 rad/s steady yaw authority")
+	_check(_near(ShipDynamics.steady_angular_rate(1.0, 2), 4.8462, 0.003), "composite inertia gives 4.85 rad/s steady roll authority")
+	_check(_near(ShipDynamics.legacy_drag_factor(2.0, 0.02), 1.0 / 1.04, 0.000001), "legacy drag matches one Unity FixedUpdate step")
+	_check(_near(ShipDynamics.step_button_axis(0.0, 1.0, 0.1), 0.3, 0.0001), "A/D button axis ramps at Unity sensitivity 3 per second")
+	_check(_near(ShipDynamics.step_button_axis(0.3, 1.0, 0.5), 1.0, 0.0001), "A/D axis reaches full deflection after 0.33 s")
+	_check(_near(ShipDynamics.step_button_axis(1.0, 0.0, 0.1), 0.7, 0.0001), "A/D axis falls back at Unity gravity 3 per second")
+	_check(_near(ShipDynamics.step_button_axis(0.3, -1.0, 0.02), -0.06, 0.0001), "A/D direction reversal snaps to zero first")
+
+
 func _test_runtime() -> void:
 	if not ResourceLoader.exists("res://main.tscn"):
 		_check(false, "main scene exists")
@@ -109,7 +131,10 @@ func _test_runtime() -> void:
 	var player = game.get("player")
 	_check(player != null and player.has_method("set_control_override"), "player ship is built")
 	if player != null and player.has_method("set_control_override"):
-		player.call("set_control_override", Vector2(720, 450), 1.0, 0.0, 0.0, 0.0)
+		await _test_measured_rigidbody_and_camera(game, player)
+		var centered: Vector2 = (game.get("camera_rig") as FlightCameraRig).get_viewport().get_visible_rect().size * 0.5
+		(game.get("camera_rig") as FlightCameraRig).set_forced_mouse(true, centered)
+		player.call("set_control_override", centered, 1.0, 0.0, 0.0, 0.0)
 	var start_position: Vector3 = player.global_position
 	for i in 90:
 		await physics_frame
@@ -155,6 +180,81 @@ func _test_runtime() -> void:
 	await _test_combat_loops(game, player)
 	game.queue_free()
 	await process_frame
+
+
+func _test_measured_rigidbody_and_camera(game: Node, player: PlayerShip) -> void:
+	print("-- measured RigidBody3D response and camera look-ahead")
+	var rig: FlightCameraRig = game.get("camera_rig")
+	for raider: RaiderShip in game.get("enemies"):
+		raider.set_active(false)
+	_check(int(Engine.physics_ticks_per_second) == 50, "running physics engine ticks at 50 Hz")
+	_check(_near(player.mass, 100.0) and _near(player.gravity_scale, 0.0), "player mass and gravity match the prefab")
+	_check(player.linear_damp == 0.0 and player.angular_damp == 0.0, "built-in dampers are off; Unity drag is applied manually")
+	_check(player.inertia.is_equal_approx(ShipDynamics.INERTIA_TENSOR), "player uses the composite-collider inertia tensor")
+	_check(player.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM and player.center_of_mass.is_equal_approx(ShipDynamics.CENTER_OF_MASS), "player center of mass matches the prefab estimate")
+	_check(_near(rig.camera.fov, 60.0) and rig.camera.position.is_equal_approx(Vector3(0.0, 6.73, 26.42)), "camera FOV and offset match the upstream prefabs")
+
+	# Open sky above the asteroid field to measure the body without collisions.
+	var screen_center: Vector2 = get_root().get_visible_rect().size * 0.5
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 350.0, 0.0))
+	player.linear_velocity = Vector3.ZERO
+	player.angular_velocity = Vector3.ZERO
+	player.set_controls_active(true)
+	player.flight.reset(1.0)
+	player.set_control_override(screen_center, 0.0, 0.0, 0.0, false)
+	rig.title_drift = false
+	rig.active = true
+	rig.set_forced_mouse(true, screen_center)
+	rig.snap()
+	await physics_frame
+	for i: int in 200:
+		await physics_frame
+	var speed_full: float = player.get_speed()
+	print("    full throttle after 4s: %.2f m/s (discrete oracle 99.96)" % speed_full)
+	_check(speed_full > 97.0 and speed_full < 101.5, "real RigidBody3D approaches the upstream 100 m/s terminal speed")
+	var trails: EngineTrails = player.get("_trails")
+	_check(trails != null and trails._samples[0].size() > 10 and trails._meshes[0].get_surface_count() > 0, "the two TrailRenderer counterparts emit live ribbon geometry")
+
+	player.flight.throttle = 0.0
+	for i: int in 50:
+		await physics_frame
+	var speed_coast: float = player.get_speed()
+	print("    zero throttle after 1s coast: %.2f m/s (expected ~14.06)" % speed_coast)
+	_check(speed_coast > 10.0 and speed_coast < 18.0, "manual legacy drag removes about 86% of speed per second")
+
+	# Camera look-ahead regression: mouse right must orbit the camera to the
+	# right (ship shifts left), mouse up must raise the ship in frame.
+	player.set_controls_active(false)
+	player.global_transform = Transform3D.IDENTITY
+	player.linear_velocity = Vector3.ZERO
+	player.angular_velocity = Vector3.ZERO
+	rig.active = true
+	rig.set_forced_mouse(true, screen_center)
+	rig.snap()
+	await process_frame
+	var center: Vector2 = screen_center
+	var base_screen: Vector2 = rig.camera.unproject_position(player.global_position)
+	for i: int in 30:
+		await process_frame
+	rig.set_forced_mouse(true, center + Vector2(360, 0))
+	for i: int in 30:
+		await process_frame
+	var right_screen: Vector2 = rig.camera.unproject_position(player.global_position)
+	_check(right_screen.x < center.x - 15.0, "mouse right swings the camera right and the ship left in frame")
+	_check(rig.camera.global_position.x > player.global_position.x + 0.3, "look-ahead camera actually moves to the right of the ship")
+	rig.set_forced_mouse(true, center)
+	for i: int in 30:
+		await process_frame
+	var centered_ship: Vector2 = rig.camera.unproject_position(player.global_position)
+	rig.set_forced_mouse(true, center + Vector2(0, -270))
+	for i: int in 30:
+		await process_frame
+	var top_screen: Vector2 = rig.camera.unproject_position(player.global_position)
+	_check(top_screen.y < centered_ship.y - 8.0, "mouse above centre raises the ship in frame (camera looks upward)")
+	print("    ship screen position center=%s right=%s top_y=%.1f (center_y=%.1f)" % [str(base_screen.round()), str(right_screen.round()), top_screen.y, centered_ship.y])
+
+	game.call("start_game", false)
+	await physics_frame
 
 
 func _test_combat_loops(game: Node, player: PlayerShip) -> void:

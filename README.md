@@ -2,7 +2,7 @@
 
 把 Brian Hernandez 的 Unity 项目 [FreelancerFlightExample](https://github.com/brihernandez/FreelancerFlightExample) 的“鼠标指路、飞控追点、相对镜头压坡度”飞行方式移植到 **Godot 4.7.2**，并围绕它做成了一段能完整游玩的自由枪骑兵式试航。
 
-不是把 Unity 的飞船与场景一比一搬过来：上游仓库本身只有飞行控制示例（没有战斗和目标）。这里保留了核心控制律和镜头关系，重新制作了程序化机模、星空、小行星、空间站、音效与一段清剿 → 打捞 → 靠港结算的闭环。
+不是把 Unity 的飞船与场景一比一搬过来：上游仓库本身只有飞行控制示例（没有战斗和目标）。核心控制律、50 Hz 刚体参数、复合碰撞体惯量和追尾/ look-ahead 镜头关系按 prefab 与 C# 还原；机模、星空、小行星、空间站、音效与清剿 → 打捞 → 靠港结算的闭环为重新制作。
 
 ![标题画面](screenshots/title.png)
 
@@ -21,7 +21,7 @@ cd E:\development\freelancer-flight-godot
 
 ## 怎么玩
 
-你驾驶 KESTREL-IX 从开普勒-7 中继站附近出发。碎石带里有 4 架掠夺者和一架“赤隼”头目。清掉 5 架后回到中继站，进入 92 m 靠港圈按 `E` 交合同。击毁会掉可回收的打捞核心（飞近自动吸取）。护盾脱战 4.5 秒后回充；靠港能修船、补导弹，但完成合同前不会结算尾款。
+你驾驶 KESTREL-IX 从开普勒-7 中继站附近出发。**初始油门为 0，先按住 W 把油门推起来**（到满约 2 秒）。碎石带里有 4 架掠夺者和一架“赤隼”头目。清掉 5 架后回到中继站，进入 92 m 靠港圈按 `E` 交合同。击毁会掉可回收的打捞核心（飞近自动吸取）。护盾脱战 4.5 秒后回充；靠港能修船、补导弹，但完成合同前不会结算尾款。
 
 | 操作 | 行为 |
 | --- | --- |
@@ -42,8 +42,10 @@ cd E:\development\freelancer-flight-godot
 ## 里面有什么
 
 - `scripts/core/flight_model.gd`：纯 GDScript 的飞行控制律，Unity 的 `ShipInput` 的直接对应物。
-- `scripts/camera/flight_camera_rig.gd`：相机机架继承俯仰与偏航，不继承滚转；另加追尾镜头偏移与鼠标 look-ahead。
-- `scripts/ship/player_ship.gd`：真实 `RigidBody3D` 飞行、鼠标/键盘/滚轮输入、武器电容、护盾、船体、加力与引擎反馈。
+- `scripts/core/ship_dynamics.gd`：原始质量/力/力矩/线阻尼/角阻尼、复合惯量与 A/D 轴平滑的单一数值来源。
+- `scripts/camera/flight_camera_rig.gd`：FOV 60、偏移 `(0,6.73,26.42)`；机架继承俯仰与偏航、不继承滚转；look-ahead 左右/上下方向与原版一致。
+- `scripts/ship/player_ship.gd`：真实 `RigidBody3D` 飞行；每 0.02 秒复现 Unity 旧版 `1/(1+drag·dt)` 阻力，力与力矩直接用原 prefab 数值。外加鼠标/键盘/滚轮输入、武器电容、护盾、船体、加力与引擎反馈。
+- `scripts/ship/engine_trails.gd`：双引擎 2 秒世界空间白色尾迹（对应上游两个 TrailRenderer）。
 - `scripts/ship/raider_ship.gd`：5 个绕飞缠斗的掠夺者 AI，带头目、短点射、拦截提前量、掉落与受击护盾壳。
 - `scripts/game.gd`：合同、主循环、弹道/导弹/打捞、碰撞、靠港、胜负和 QA 舞台。
 - `scripts/ui/hud.gd` 与 `hud_view.gd`：全矢量中文 HUD、航向带、雷达、锁定框、提前量标记、任务/暂停/帮助/结算界面。
@@ -59,11 +61,27 @@ cd E:\development\freelancer-flight-godot
 ```
 
 - 脚本使用 [tools/run_godot.ps1](tools/run_godot.ps1)（从 `godot-procedural-arpg` SKILL 的超时安全启动器搬来）：console exe、日志写文件、超时杀进程树，避免 Godot 卡死把外层也拖住。日志在 `tests/logs/`，不入库。
-- `tests/run_tests.gd`：飞行控制律、提前量、雷达坐标、RigidBody 移动、真实炮口弹道、AI 火力、导弹、敌人击毁、掉落、靠港与维修、暂停/帮助、失败与重开。
-- `tests/playthrough.gd`：无头自动驾驶，用真实控制和武器清掉 5 架敌机，再飞回中继站靠港。最终 `state=victory, kills=5/5`。
+- `tests/run_tests.gd`：原版参数数值 oracle、真实 RigidBody 4 秒加速/1 秒滑行实测、look-ahead 屏幕投影方向、飞行控制律、提前量、雷达坐标、真实炮口弹道、AI 火力、导弹、敌人击毁、掉落、靠港与维修、暂停/帮助、失败与重开。
+- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向和武器清掉 5 架敌机，再飞回中继站靠港。新物理下实测 `state=victory, kills=5/5, 35.8s, shield=64, hull=100`。
 - `screenshots/title.png` 等七张图来自 **Godot 4.7.2** 实际 Forward+ 渲染（1440×900，RTX 2070），已逐张看过中文排版、HUD 和战斗特效；导出的 exe 也跑过 `--capture-mode=title` 并生成截图。
 
-三件套复查：4.7.2 `--import` 日志无错误；49 项断言全过；自动通关 `victory, 5/5, 14.6s`；截图实际检查。重导出命令：`.\tools\run_godot.ps1 -Headless -GodotArgs '--export-release Windows E:/development/freelancer-flight-godot/build/STARFALL.exe' -TimeoutSec 180 -LogPath build/export.log`。
+三件套复查：4.7.2 `--import` 日志无错误；**78 项断言全过**；自动通关 `victory, 5/5, 35.8s`；截图实际检查。重导出命令：`.\tools\run_godot.ps1 -Headless -GodotArgs '--export-release Windows E:/development/freelancer-flight-godot/build/STARFALL.exe' -TimeoutSec 180 -LogPath build/export.log`。
+
+## 手感校准
+
+第一版为了让数值“顺眼”私自把线阻尼降到 0.62、把惯量设成单位阵并手定角速度；事后核对 prefab 碰撞体，发现角速度只有原版的约 44% / 57% / 47%，相机 yaw look-ahead 还写反了。本轮已全部改回：
+
+| 项目 | 现在（与上游刚体/镜头一致） |
+| --- | --- |
+| 物理步长 | 0.02 s（50 Hz） |
+| 质量 / 重力 | 100 / 关闭 |
+| 线阻尼、角阻尼 | Unity 旧版 Drag 2、Angular Drag 5（每步 `1/(1+drag·dt)`） |
+| 满油 / 半油 / 满横移稳态 | 100 / 50 / 50 m/s |
+| 满杆 pitch / yaw / roll 稳态 | 2.60 / 1.77 / 4.85 rad/s |
+| 7 个原始碰撞体估算的体轴惯量 | `(769.8, 1131.3, 412.7) kg·m²` |
+| 相机 | FOV 60；鼠标右移，相机右侧绕飞、飞船在画面里向左摆 |
+
+完整对照、惯量推导和仍存在的偏差见 [上游手感审计](docs/upstream-flight-analysis.md)。
 
 ## 范围
 

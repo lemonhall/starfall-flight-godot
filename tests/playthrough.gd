@@ -2,6 +2,7 @@ extends SceneTree
 ## A bot-piloted end-to-end sortie. It drives the real flight controller,
 ## raider AI, lasers, missiles-free gunplay, salvage and docking loop.
 ## Run: godot --headless --fixed-fps 60 --path <project> --script res://tests/playthrough.gd
+## Physics ticks at 50 Hz (same as the upstream Unity fixed timestep).
 
 var _game: Node
 var _player: PlayerShip
@@ -22,7 +23,7 @@ func _run() -> void:
 	_camera = _game.get("camera_rig")
 	var center: Vector2 = get_root().get_visible_rect().size * 0.5
 	var result: String = "timeout"
-	var max_frames: int = 60 * 130
+	var max_frames: int = 50 * 130
 	while _frames < max_frames and _game.get("state") == "playing" and int(_game.get("kills")) < int(_game.get("kill_goal")):
 		_frames += 1
 		var target: RaiderShip = _game.get("target")
@@ -45,19 +46,23 @@ func _run() -> void:
 		mouse.x = clampf(mouse.x, 16.0, 1424.0)
 		mouse.y = clampf(mouse.y, 16.0, 884.0)
 		_camera.set_forced_mouse(true, mouse)
-		# Slow down a little during the merge so the orbit does not sling us
-		# past the whole formation.
+		# Hold a combat cruise around 70% throttle. Only W/S keys are used, so
+		# the throttle lever ramp and drag response remain exercised.
+		var speed: float = _player.get_speed()
+		var throttle_now: float = _player.flight.throttle
 		var throttle_axis: float = 0.0
-		if _player.get_speed() > 75.0:
+		if throttle_now < 0.68 and speed < 82.0:
+			throttle_axis = 1.0
+		elif throttle_now > 0.76 or speed > 88.0:
 			throttle_axis = -1.0
 		_player.set_control_override(mouse, throttle_axis, 0.0, 0.0, false)
 		_game.set("_capture_auto_fire", true)
 		_hud_mouse(mouse)
 		await physics_frame
-		if _frames % 120 == 0:
+		if _frames % 100 == 0:
 			var to_target: Vector3 = target.global_position - _player.global_position
 			print("  t=%4.1fs kills=%d shield=%5.1f hull=%5.1f pos=(%4.0f,%4.0f,%5.0f) spd=%4.1f target=%s d=%4.0f dot=%4.2f tpos=(%4.0f,%4.0f,%5.0f) cam_front=%s" % [
-				float(_frames) / 60.0, int(_game.get("kills")), _player.shield, _player.hull,
+				float(_frames) / 50.0, int(_game.get("kills")), _player.shield, _player.hull,
 				_player.global_position.x, _player.global_position.y, _player.global_position.z,
 				_player.get_speed(), target.callsign, to_target.length(), _player.get_forward().dot(to_target.normalized()),
 				target.global_position.x, target.global_position.y, target.global_position.z,
@@ -65,9 +70,9 @@ func _run() -> void:
 			])
 	_game.set("_capture_auto_fire", false)
 	if _game.get("state") == "playing" and int(_game.get("kills")) >= int(_game.get("kill_goal")):
-		print("  all raiders down at t=%.1fs; returning to Kepler-7" % (float(_frames) / 60.0))
+		print("  all raiders down at t=%.1fs; returning to Kepler-7" % (float(_frames) / 50.0))
 		var station: RelayStation = _game.get("station")
-		var max_return_frames: int = _frames + 60 * 75
+		var max_return_frames: int = _frames + 50 * 75
 		while _frames < max_return_frames and _game.get("state") == "playing":
 			_frames += 1
 			var station_point: Vector3 = station.global_position
@@ -79,11 +84,12 @@ func _run() -> void:
 			_camera.set_forced_mouse(true, mouse_station)
 			var dist_to_station: float = _player.global_position.distance_to(station_point)
 			var speed: float = _player.get_speed()
+			var desired_throttle: float = clampf(dist_to_station / 220.0, 0.16, 0.85)
 			var throttle_return: float = 0.0
-			if speed > clampf(dist_to_station * 0.55, 18.0, 72.0):
-				throttle_return = -1.0
-			else:
+			if _player.flight.throttle < desired_throttle - 0.05 and speed < desired_throttle * 100.0 + 12.0:
 				throttle_return = 1.0
+			elif _player.flight.throttle > desired_throttle + 0.04 or speed > desired_throttle * 100.0 + 18.0:
+				throttle_return = -1.0
 			_player.set_control_override(mouse_station, throttle_return, 0.0, 0.0, false)
 			_hud_mouse(mouse_station)
 			if dist_to_station <= RelayStation.DOCK_RADIUS:

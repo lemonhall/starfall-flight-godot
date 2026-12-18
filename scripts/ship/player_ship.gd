@@ -12,14 +12,6 @@ const MAX_BOOST: float = 100.0
 const MAX_WEAPON_ENERGY: float = 100.0
 const COLLISION_RADIUS: float = 5.2
 
-# Tuned against Godot's RigidBody3D damping. The upstream values (mass 100,
-# forceMultiplier 100, damp 2) are preserved as design ratios rather than
-# raw 2017 Unity force units; see docs/port-notes.md.
-const FORWARD_ACCELERATION: float = 55.0
-const STRAFE_ACCELERATION: float = 24.0
-const PITCH_RATE: float = 1.15
-const YAW_RATE: float = 1.0
-const ROLL_RATE: float = 2.3
 const BOOST_MULTIPLIER: float = 1.9
 const SHIELD_REGEN_DELAY: float = 4.5
 const SHIELD_REGEN_RATE: float = 8.0
@@ -27,6 +19,7 @@ const SHIELD_REGEN_RATE: float = 8.0
 var flight: FlightModel = FlightModel.new()
 var camera: Camera3D
 var visual: Node3D
+var _trails: EngineTrails
 
 var hull: float = MAX_HULL
 var shield: float = MAX_SHIELD
@@ -43,7 +36,9 @@ var velocity: Vector3:
 var _since_damage: float = 100.0
 var _wheel_delta: float = 0.0
 var _boost_exhausted: bool = false
+var _boost_held: bool = false
 var _clock: float = 0.0
+var _smoothed_strafe: float = 0.0
 var _glow_material: StandardMaterial3D
 var _wake_material: StandardMaterial3D
 var _wake_nodes: Array[MeshInstance3D] = []
@@ -61,11 +56,17 @@ var _override_boost: bool = false
 
 
 func _ready() -> void:
-	mass = 100.0
+	mass = ShipDynamics.MASS
 	gravity_scale = 0.0
-	linear_damp = 0.62
-	angular_damp = 4.2
-	inertia = Vector3(1.0, 1.0, 1.0)
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	# Unity's legacy drag is applied in PlayerShip._physics_process so the
+	# discrete 1/(1 + drag*dt) response matches the upstream FixedUpdate.
+	linear_damp = 0.0
+	angular_damp = 0.0
+	inertia = ShipDynamics.INERTIA_TENSOR
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = ShipDynamics.CENTER_OF_MASS
 	can_sleep = false
 	collision_layer = 0
 	collision_mask = 0
@@ -79,7 +80,11 @@ func _ready() -> void:
 		_wake_nodes.append(visual.get_node("Wake" + side))
 		_glow_nodes.append(visual.get_node("EngineGlow" + side))
 	_engine_light = visual.get_node("EngineLight")
-	flight.reset(0.7)
+	_trails = EngineTrails.new()
+	_trails.name = "EngineRibbons"
+	_trails.bind(self)
+	add_child(_trails)
+	flight.reset(0.0)
 	freeze = true
 
 
@@ -96,39 +101,8 @@ func _physics_process(delta: float) -> void:
 		_update_engine_visuals(delta, 0.0)
 		return
 
-	var throttle_axis: float = 0.0
-	var strafe_axis: float = 0.0
-	var boost_held: bool = false
-	var wheel_delta: float = 0.0
-	var mouse_pos: Vector2 = Vector2.ZERO
-	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
-	if _override_active:
-		mouse_pos = _override_mouse
-		throttle_axis = _override_throttle
-		wheel_delta = _override_wheel
-		_override_wheel = 0.0
-		strafe_axis = _override_strafe
-		boost_held = _override_boost
-	else:
-		mouse_pos = get_viewport().get_mouse_position()
-		throttle_axis = Input.get_action_strength("throttle_up") - Input.get_action_strength("throttle_down")
-		strafe_axis = Input.get_action_strength("strafe_right") - Input.get_action_strength("strafe_left")
-		boost_held = Input.is_action_pressed("boost")
-		wheel_delta = _wheel_delta
-		_wheel_delta = 0.0
-
-	if camera == null:
-		return
-
-	# Resolve the wheel only once per event. FlightModel expects Unity-like
-	# (+0.1 per notch) units.
-	flight.update_from_screen(
-		global_transform, camera, mouse_pos, viewport_size,
-		camera.global_basis.y, delta, throttle_axis, wheel_delta, strafe_axis
-	)
-
 	# Boost is fuel-limited and regenerates when released.
-	var wants_boost: bool = boost_held and flight.throttle > 0.08
+	var wants_boost: bool = _boost_held and flight.throttle > 0.08
 	if _boost_exhausted and boost > 12.0:
 		_boost_exhausted = false
 	if wants_boost and not _boost_exhausted and boost > 0.0:
@@ -140,26 +114,68 @@ func _physics_process(delta: float) -> void:
 		afterburning = false
 		boost = minf(MAX_BOOST, boost + 13.0 * delta)
 
-	var forward_accel: float = FORWARD_ACCELERATION * flight.throttle
-	if afterburning:
-		forward_accel *= BOOST_MULTIPLIER
-	var local_force := Vector3(flight.strafe * STRAFE_ACCELERATION, 0.0, -forward_accel) * mass
-	apply_central_force(global_basis * local_force)
+	# Exact Unity legacy-drag step: v' = (v + F/m*dt) / (1 + drag*dt).
+	# Godot integrates forces after this callback, so the same factor is applied
+	# to both the carried velocity and this step's force/torque.
+	var linear_factor: float = ShipDynamics.legacy_drag_factor(ShipDynamics.LINEAR_DRAG, delta)
+	var angular_factor: float = ShipDynamics.legacy_drag_factor(ShipDynamics.ANGULAR_DRAG, delta)
+	linear_velocity *= linear_factor
+	angular_velocity *= angular_factor
+
+	var boost_multiplier: float = BOOST_MULTIPLIER if afterburning else 1.0
+	var local_force: Vector3 = ShipDynamics.local_force(flight.strafe, flight.throttle, boost_multiplier)
+	apply_central_force(global_basis * local_force * linear_factor)
 
 	# Positive FlightModel inputs mean: nose up, nose right, right wing down.
 	# In Godot those rotations are +X, -Y, and -Z respectively.
-	var local_torque := Vector3(
-		flight.pitch * PITCH_RATE * angular_damp,
-		-flight.yaw * YAW_RATE * angular_damp,
-		-flight.roll * ROLL_RATE * angular_damp
-	)
-	apply_torque(global_basis * local_torque)
+	var local_torque: Vector3 = ShipDynamics.local_torque(flight.pitch, flight.yaw, flight.roll)
+	apply_torque(global_basis * local_torque * angular_factor)
 	_update_engine_visuals(delta, flight.throttle)
 
 
-func _process(_delta: float) -> void:
+## Unity's ShipInput.Update samples the mouse, A/D axis and throttle at render
+## rate, then ShipPhysics consumes those commands at 50 Hz. Mirror that split
+## so high-refresh displays do not quantise steering input to the physics tick.
+func _sample_render_input(delta: float) -> void:
+	var throttle_axis: float = 0.0
+	var raw_strafe_axis: float = 0.0
+	var wheel_delta: float = 0.0
+	var mouse_pos: Vector2 = Vector2.ZERO
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	if _override_active:
+		mouse_pos = _override_mouse
+		throttle_axis = _override_throttle
+		wheel_delta = _override_wheel
+		_override_wheel = 0.0
+		raw_strafe_axis = _override_strafe
+		_boost_held = _override_boost
+	else:
+		mouse_pos = get_viewport().get_mouse_position()
+		throttle_axis = Input.get_action_strength("throttle_up") - Input.get_action_strength("throttle_down")
+		raw_strafe_axis = Input.get_action_strength("strafe_right") - Input.get_action_strength("strafe_left")
+		_boost_held = Input.is_action_pressed("boost")
+		wheel_delta = _wheel_delta
+		_wheel_delta = 0.0
+
+	if camera == null:
+		return
+
+	# Upstream reads Input.GetAxis("Horizontal"): gravity 3, sensitivity 3,
+	# snap enabled in InputManager.asset. That ramps A/D over 0.33 s.
+	_smoothed_strafe = ShipDynamics.step_button_axis(_smoothed_strafe, raw_strafe_axis, delta)
+
+	# Resolve the wheel only once per event. FlightModel expects Unity-like
+	# (+0.1 per notch) units.
+	flight.update_from_screen(
+		global_transform, camera, mouse_pos, viewport_size,
+		camera.global_basis.y, delta, throttle_axis, wheel_delta, _smoothed_strafe
+	)
+
+func _process(delta: float) -> void:
 	if visual == null:
 		return
+	if alive and controls_enabled:
+		_sample_render_input(delta)
 	# Subtle airframe vibration while the engines are under load.
 	if controls_enabled and alive:
 		var amp: float = 0.008 + flight.throttle * 0.012 + (0.012 if afterburning else 0.0)
@@ -190,6 +206,7 @@ func set_controls_active(enabled: bool) -> void:
 	freeze = not controls_enabled
 	if not controls_enabled:
 		afterburning = false
+		_boost_held = false
 		_wheel_delta = 0.0
 
 
@@ -227,7 +244,7 @@ func clear_control_override() -> void:
 	_override_boost = false
 
 
-func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.7) -> void:
+func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.0) -> void:
 	global_transform = spawn_transform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
@@ -236,15 +253,24 @@ func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.7) -> v
 	boost = MAX_BOOST
 	weapon_energy = MAX_WEAPON_ENERGY
 	afterburning = false
+	_boost_held = false
 	alive = true
 	_boost_exhausted = false
 	_since_damage = 100.0
 	_clock = 0.0
+	_smoothed_strafe = 0.0
 	flight.reset(start_throttle)
 	flight.yaw = 0.0
 	flight.roll = 0.0
 	_wake_delta_reset()
+	if _trails != null:
+		_trails.clear()
 	_update_engine_visuals(1.0, start_throttle)
+
+
+func clear_trails() -> void:
+	if _trails != null:
+		_trails.clear()
 
 
 func _wake_delta_reset() -> void:

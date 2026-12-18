@@ -285,7 +285,8 @@ func start_game(_from_title: bool = true) -> void:
 	_clear_transients()
 	_reset_mission_data()
 	player.visible = true
-	player.reset_state(Transform3D.IDENTITY, 0.72)
+	# Upstream's serialized starting throttle is zero. Hold W to spool up.
+	player.reset_state(Transform3D.IDENTITY, 0.0)
 	camera_rig.title_drift = false
 	camera_rig.active = true
 	camera_rig.set_forced_mouse(false)
@@ -305,7 +306,7 @@ func start_game(_from_title: bool = true) -> void:
 	if audio != null:
 		audio.set_music_ducking(false)
 		audio.play("dock", 0.72, -15.0)
-	_add_notice("航程开始  //  清除 5 名掠夺者，再返回开普勒-7", COLOR_CYAN, 4.2)
+	_add_notice("航程开始  //  W 加油门 · 清除 5 名掠夺者后返回开普勒-7", COLOR_CYAN, 4.2)
 	if not _from_title:
 		# The flag is also used by deterministic test harnesses; no audio-dependent
 		# state hangs off it, so visual state is identical either way.
@@ -1200,11 +1201,13 @@ func _run_capture() -> void:
 			start_game()
 			var mouse_mid: Vector2 = viewport_size * 0.5
 			_set_forced_hud_mouse(mouse_mid)
-			player.set_control_override(mouse_mid, 0.55, 0.0, 0.0, false)
 			# Stage the brawl in the clear approach lane before the rocks begin.
 			player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 140.0))
 			player.linear_velocity = Vector3.ZERO
 			player.angular_velocity = Vector3.ZERO
+			player.flight.throttle = 0.78
+			player.set_control_override(mouse_mid, 0.0, 0.0, 0.0, false)
+			player.clear_trails()
 			camera_rig.snap()
 			camera_rig.set_forced_mouse(true, mouse_mid)
 			await _wait_physics_frames(8)
