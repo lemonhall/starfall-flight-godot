@@ -73,8 +73,8 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v1.1.0 当前结果：单元 + 场景 **143 项全过**；自动通关 `victory`，5/5 击毁，8880 CR，shots 342 / hits 250 / accuracy 73.1%，35.1 秒航时，反制1 / 护盾电池1 / 纳米机器人0。
-- 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、靠港补满、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣。细节与实测数字在 [combat-design.md](combat-design.md)。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v1.2.0 当前结果：单元 + 场景 **269 项全过**；自动通关（新 intro 3 机）`victory`，3/3 击毁，2900 CR，shots 138 / hits 115 / accuracy 83.3%，37.9 秒航时；自动通关未用消耗品/反制（较短 intro 未到首枚来袭）。
+- 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
 - 仅支持键鼠；未做手柄映射。中文依赖系统字体回退，非 Windows 平台如缺字体需要换成自己的字体资源。
@@ -101,8 +101,25 @@
 - 原版《Freelancer》的核心是**鼠标光标即炮口汇聚点**，不是机头准星自动提前量。v1.1.0 删除了“选中目标在机头前时自动 lead”的旧逻辑；每个炮口朝光标射线在目标平面上的世界点汇聚，HUD 的琥珀菱形只是按当前炮速算出的信息标记，压上去才变绿。离轴目标也能打（实测 24°，超过旧自动提前量 ±22° 锥）。
 - 武器只是结构照原作：四炮组（PHOTON/PULSE/PARTICLE/TACHYON）的射速、船体/护盾伤害、耗电、弹速、射程分开；PULSE 是16盾/1船体的破盾炮，三盾对盾伤害 ±20%（1.2 / 0.8 / 1.0，原始 weaponmoddb 的 ±20% 结构）。数值是为了 100 刻度短任务归一化的本作数据，不是原版原始整数。
 - 电容不再是摆设：双联 PULSE 毛耗32/s、回充16/s，满100连续开火约6.25s打空并停止，回充后恢复；换炮不重置。旧数据耗17.4/s回18/s几乎无限。
-- 护盾在线持续回充3.2/s；打空后离线8s才重启（短任务压缩，原作经典值45s）；F护盾电池立即+55并上线，每趟5枚；G纳米机器人+35船体，每趟5枚；靠港补满。
+- 护盾在线持续回充3.2/s；打空后离线8s才重启（短任务压缩，原作经典值45s）；F护盾电池立即+55并上线，最多5枚；G纳米机器人+35船体，最多5枚。v1.1 靠港补满；**v1.2 已改为装备商付费购买/维修**（见下节）。
 - 导弹三家族：Javelin 标准（有限追踪/高船伤/6枚）、Eraser EMP（破盾/3枚）、Stalker 追踪（高追踪高速低伤害/4枚）；独立库存、Q发射、5/6/7选择、C反制（使260m内来袭导弹丢失制导，4枚）。活敌机约22s间隔发射来袭导弹；测试与bot都实际使用C。
 - 敌机按槽位有不同盾型/炮族：三个盾族、三个炮族全部覆盖；普通船体180，盾90/125/90（正电子/引力/分子），头目分子盾170/船体450。首轮过脆（12.7s清场），调耐久后 bot 35.1s通关，反制1/电池1实际进入战斗。
 - HUD：右上当前炮与基础数值、当前导弹/三弹库存/反制/航时；左下盾型/离线倒计时/船体/电容/加力/F-G计数；目标框盾型、弱点、容量；帮助14行新键位。已拍 1440×900 七图逐张看过。
 - 未做（P2，不冒充原作）：商店/换船/挂点装卸、1–10级武器分组同时开火、炮塔视角、engine-kill/巡航/漂移、货舱/牵引/装备掉落、派系声望/剧情链。飞控/相机/50Hz 刚体未动。
+
+## 生涯/基地经济（v1.2.0）
+
+完整对照、数值、测试清单在 [career-design.md](career-design.md)。实施结果：
+
+- 开场5机改为3机 intro（CLEAR slots0,1,2，reward1700）；其它合同从基地酒吧任务板接。只改职业/任务配置，**战斗规则、武器表与飞控未改**。
+- 新增第二基地 Helios（`(520,95,-620)`，复用 RelayStation 模型0.74缩放）；两站均92m靠港。HUD 两站标记、导航点 `T`、雷达/罗盘指向导航点。
+- 基地五区 `BaseMenu`：Bar/Job Board、Commodity Trader、Equipment Dealer、Ship Dealer、Launch Pad；全矢量程序化UI、鼠标按钮、状态反馈。`state=="docked"` 冻结飞控；ESC/离港回 playing。
+- 贸易：6商品×2静态市场（水 Kepler买14→Helios卖38；零件 Helios买50→Kepler卖62）；货舱20起，每件1格；买卖1/5件按钮；钱/舱位不足拒绝；利润与拒绝路径有断言。
+- 装备/船商：5升级（装甲+30 hull、盾MkII +35cap/+0.8regen、MkIII +45/+1.2且需MkII、电容+25/+2、货舱+20）；三船（Kestrel base、Peregrine 6800/旧折1500、Clydesdale11000/旧折3500，trade-in可抵/返还），换船改变 `max_hull/max_shield/max_weapon_energy/power_regen/cargo_capacity`，不改 mass/inertia/飞控常数。
+- 靠港不再免费回满：维修 `ceil(2*missing hull)`；6补给（护盾电池140、纳米机器人180、反制80、Javelin180、Eraser300、Stalker240）逐项买，有上限。基地修船/升级/换船回满对应资源但不白送消耗品。
+- 三类真实任务：CLEAR（杀3）、ASSASSINATE（仅目标槽位推进；护航不算）、RECOVERY（杀target→blackbox掉落→B牵引→回签发基地）；每基地3模板按job_serial轮换，错基地不结算，离港重启进度0；放弃-0.06声望，失败-0.12，完成+issuer任务rep、掠夺者-0.02；低于-0.25任务板关闭，500CR贿赂+0.15恢复。
+- 掉落变为货物：击杀不再直接加CR；掉随机商品或任务黑匣；B牵引220m内由近及远，货舱满提示/部分收；黑匣不能卖、交付消耗。`get_result_stats`带reward/title，结果面板动态显示。
+- 自动存档：每基地操作/离港/完成/死亡后写 `user://starfall_career.json`（credits/cargo/ship/upgrades/consumables/stock/reputation/job_serial/missions_completed/last_station/active_mission/hull）。标题有档ENTER继续到最近基地，N新航程；测试用独立临时路径并关闭默认存档写入；capture模式禁写。
+- 死亡：保留船/升级/CR，清空cargo与任务、issuer-0.12；回last_station基地，hull/shield恢复，消耗品与导弹不补。
+- 验证：`run_tests.ps1` 269 assertions 0 fail；intro bot victory 3/3 2900 CR 138 shots/115 hits 83.3% 37.9s；11张1440×900截图（7张旧界面重拍 + base-bar/base-trade/base-equipment/base-ship）实际查看；base/trade/equipment/ship capture均exit0。本地导出exe冒烟；按用户要求**不上传exe到GitHub、不建v1.2.0 Release**，只推源码/文档/tag。
+- P3未做：完整星图/多星系/jump gate/贸易航道/自动驾驶、武器硬点装卸/炮塔/engine-kill/巡航、剩余任务类型（Capture Prisoner/Destroy Loot/Kill Station）、动态经济/NPC商船/警察扫描/剧情/多人。明确不声称完整复刻。

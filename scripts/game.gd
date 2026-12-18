@@ -25,6 +25,7 @@ const SPAWN_POINTS: Array[Vector3] = [
 ]
 const SPAWN_PHASES: Array[float] = [0.4, 1.75, 2.95, 4.1, 5.35]
 const STATION_POSITION := Vector3(-155.0, 42.0, -125.0)
+const HELIOS_POSITION := Vector3(520.0, 95.0, -620.0)
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -35,9 +36,12 @@ var enemies: Array[RaiderShip] = []
 var target: RaiderShip = null
 var asteroid_field: AsteroidField
 var station: RelayStation
+var helios_station: RelayStation
+var stations: Array[RelayStation] = []
 var camera_rig: FlightCameraRig
 var audio: AudioDirector
 var hud: GameHUD
+var base_menu: BaseMenu
 
 var kills: int = 0
 var kill_goal: int = 5
@@ -55,6 +59,19 @@ var shield_batteries_used: int = 0
 var nanobots_used: int = 0
 var missiles_by_type: Dictionary = {}
 var pickups_collected: int = 0
+var cargo: Dictionary = {}
+var ship_id: String = "kestrel"
+var upgrades: Dictionary = {}
+var reputation: Dictionary = {}
+var active_mission: Dictionary = {}
+var last_mission_result: Dictionary = {}
+var job_serial: int = 0
+var missions_completed: int = 0
+var last_station_id: String = "kepler7"
+var docked_station_id: String = ""
+var nav_station_id: String = "kepler7"
+var save_enabled: bool = true
+var save_path: String = "user://starfall_career.json"
 var notices: Array[Dictionary] = []
 var damage_flash: float = 0.0
 
@@ -214,6 +231,13 @@ func _build_environment() -> void:
 	station.position = STATION_POSITION
 	station.rotation_degrees = Vector3(7.0, -13.0, 0.0)
 	add_child(station)
+	helios_station = RelayStation.new()
+	helios_station.name = "HeliosOutpost"
+	helios_station.position = HELIOS_POSITION
+	helios_station.rotation_degrees = Vector3(-11.0, 38.0, 14.0)
+	helios_station.scale = Vector3.ONE * 0.74
+	add_child(helios_station)
+	stations = [station, helios_station]
 
 
 func _build_actors() -> void:
@@ -254,11 +278,16 @@ func _add_audio_and_hud() -> void:
 	hud.name = "Interface"
 	hud.game = self
 	add_child(hud)
-	hud.start_requested.connect(func() -> void: start_game())
+	hud.start_requested.connect(func() -> void: start_game(true))
+	hud.new_career_requested.connect(func() -> void: start_new_career(true))
 	hud.resume_requested.connect(resume_game)
-	hud.restart_requested.connect(restart_mission)
+	hud.restart_requested.connect(_on_restart_requested)
 	hud.title_requested.connect(go_to_title)
 	hud.quit_requested.connect(func() -> void: get_tree().quit())
+	base_menu = BaseMenu.new()
+	base_menu.name = "BaseServices"
+	base_menu.game = self
+	add_child(base_menu)
 
 
 # ---------------------------------------------------------------------------
@@ -270,9 +299,9 @@ func _enter_title() -> void:
 	state = "title"
 	help_open = false
 	_clear_transients()
-	_reset_mission_data()
 	player.visible = true
 	player.reset_state(Transform3D.IDENTITY, 0.12)
+	player.apply_fit(CareerCatalog.compute_fit("kestrel", {}), true)
 	player.set_controls_active(false)
 	camera_rig.snap()
 	camera_rig.active = true
@@ -289,25 +318,53 @@ func _enter_title() -> void:
 		audio.set_music_ducking(false)
 
 
-func start_game(_from_title: bool = true) -> void:
+func start_game(from_title: bool = true) -> void:
+	if from_title and save_enabled and has_save() and _load_career():
+		_enter_base(last_station_id)
+		return
+	start_new_career(from_title)
+
+
+func start_new_career(_from_title: bool = false) -> void:
 	help_open = false
 	_capture_auto_fire = false
 	_hud_mouse_override_active = false
 	_clear_transients()
-	_reset_mission_data()
-	player.visible = true
-	# Upstream's serialized starting throttle is zero. Hold W to spool up.
+	credits = START_CREDITS
+	cargo = {}
+	ship_id = "kestrel"
+	upgrades = {}
+	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
+	job_serial = 0
+	missions_completed = 0
+	last_station_id = "kepler7"
+	docked_station_id = ""
+	nav_station_id = "kepler7"
+	active_mission = CareerCatalog.starter_mission()
+	last_mission_result = {}
+	missile_stock = CombatCatalog.default_missile_stock()
+	selected_missile = CombatCatalog.JAVELIN
+	max_countermeasures = CombatCatalog.MAX_COUNTERMEASURES
+	countermeasures = max_countermeasures
 	player.reset_state(Transform3D.IDENTITY, 0.0)
+	player.apply_fit(CareerCatalog.compute_fit(ship_id, upgrades), true)
+	_launch_active_mission()
+	save_career()
+
+
+func _base_launch_prologue() -> void:
+	help_open = false
+	_capture_auto_fire = false
+	_hud_mouse_override_active = false
+	_clear_transients()
+	_reset_sortie_stats()
 	camera_rig.title_drift = false
 	camera_rig.active = true
 	camera_rig.set_forced_mouse(false)
 	camera_rig.snap()
-	_place_raiders_for_start()
+	player.visible = true
 	state = "playing"
 	player.set_controls_active(true)
-	for enemy: RaiderShip in enemies:
-		enemy.set_active(true)
-	_select_best_target()
 	_primary_cooldown = 0.0
 	_missile_cooldown = 0.0
 	_collision_cooldown = 0.0
@@ -317,16 +374,133 @@ func start_game(_from_title: bool = true) -> void:
 	if audio != null:
 		audio.set_music_ducking(false)
 		audio.play("dock", 0.72, -15.0)
-	_add_notice("航程开始  //  W 加油门 · 清除 5 名掠夺者后返回开普勒-7", COLOR_CYAN, 4.2)
-	if not _from_title:
-		# The flag is also used by deterministic test harnesses; no audio-dependent
-		# state hangs off it, so visual state is identical either way.
-		pass
+
+
+func _launch_active_mission() -> void:
+	if active_mission.is_empty():
+		_launch_free_flight()
+		return
+	var mission_item: String = String(active_mission.get("mission_item", ""))
+	if not mission_item.is_empty():
+		cargo.erase(mission_item)
+	active_mission["progress"] = 0
+	active_mission["mission_item_collected"] = false
+	kills = 0
+	kill_goal = int(active_mission.get("required", 0))
+	player.visible = true
+	player.prepare_sortie(Transform3D.IDENTITY)
+	_base_launch_prologue()
+	_setup_mission_enemies()
+	_select_best_target()
+	_set_mouse_captured()
+	_add_notice("合同开始  //  %s · 按 W 起飞" % String(active_mission.get("title", "")), COLOR_CYAN, 4.2)
+
+
+func _launch_free_flight() -> void:
+	kills = 0
+	kill_goal = 0
+	target = null
+	active_mission = {}
+	player.visible = true
+	player.prepare_sortie(Transform3D.IDENTITY)
+	_base_launch_prologue()
+	_place_raiders_for_start()
+	for raider: RaiderShip in enemies:
+		raider.alive = false
+		raider.visible = false
+		raider.set_active(false)
+	_set_mouse_captured()
+	_add_notice("自由航行  //  可在基地酒吧接取合同 · 两个基地可交易补给", COLOR_CYAN, 4.0)
+
+
+func _setup_mission_enemies() -> void:
+	var active_slots: Array = active_mission.get("slots", [0, 1, 2])
+	for index: int in enemies.size():
+		var raider: RaiderShip = enemies[index]
+		raider.reset_raider(SPAWN_POINTS[index], player, asteroid_field, index, SPAWN_PHASES[index])
+		var enabled: bool = active_slots.has(index)
+		if not enabled:
+			raider.alive = false
+			raider.visible = false
+			raider.set_active(false)
+		else:
+			raider.set_active(true)
+
+
+func _on_restart_requested() -> void:
+	if state == "victory" or state == "dead":
+		continue_after_result()
+	elif state == "paused":
+		if active_mission.is_empty():
+			_enter_base(last_station_id)
+		else:
+			_launch_active_mission()
 
 
 func restart_mission() -> void:
+	_on_restart_requested()
+
+
+func continue_after_result() -> void:
+	if state == "victory":
+		_enter_base(docked_station_id if not docked_station_id.is_empty() else last_station_id)
+	elif state == "dead":
+		player.repair()
+		player.visible = true
+		_enter_base(last_station_id)
+
+
+func _enter_base(station_id: String) -> void:
+	if not CareerCatalog.STATIONS.has(station_id):
+		station_id = "kepler7"
+	docked_station_id = station_id
+	last_station_id = station_id
+	nav_station_id = station_id
 	help_open = false
-	start_game(true)
+	state = "docked"
+	_capture_auto_fire = false
+	_hud_mouse_override_active = false
+	player.set_controls_active(false)
+	camera_rig.active = false
+	_clear_transients()
+	for raider: RaiderShip in enemies:
+		raider.set_active(false)
+	_set_mouse_visible()
+	if active_mission.is_empty():
+		kills = 0
+		kill_goal = 0
+	else:
+		kill_goal = int(active_mission.get("required", 0))
+		kills = int(active_mission.get("progress", 0))
+	if audio != null:
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(false)
+	if base_menu != null:
+		base_menu.open(station_id)
+	save_career()
+
+
+func leave_base() -> void:
+	if state != "docked":
+		return
+	if base_menu != null:
+		base_menu.close()
+	if active_mission.is_empty():
+		_launch_free_flight()
+	else:
+		_launch_active_mission()
+
+
+func _cycle_nav_station() -> void:
+	var index: int = CareerCatalog.STATION_ORDER.find(nav_station_id)
+	nav_station_id = CareerCatalog.STATION_ORDER[(index + 1) % CareerCatalog.STATION_ORDER.size()]
+	_add_notice("导航点  //  %s" % CareerCatalog.station_title(nav_station_id), COLOR_CYAN, 2.0)
+	if audio != null:
+		audio.play("ui", 1.2, -9.0)
+
+
+func get_station_by_id(station_id: String) -> RelayStation:
+	return station if station_id == "kepler7" else helios_station
 
 
 func go_to_title() -> void:
@@ -364,9 +538,7 @@ func resume_game() -> void:
 		audio.set_music_ducking(false)
 
 
-func _reset_mission_data() -> void:
-	kills = 0
-	credits = START_CREDITS
+func _reset_sortie_stats() -> void:
 	mission_time = 0.0
 	shots_fired = 0
 	shots_hit = 0
@@ -375,9 +547,6 @@ func _reset_mission_data() -> void:
 	shield_batteries_used = 0
 	nanobots_used = 0
 	missiles_by_type = {}
-	missile_stock = CombatCatalog.default_missile_stock()
-	selected_missile = CombatCatalog.JAVELIN
-	countermeasures = max_countermeasures
 	pickups_collected = 0
 	damage_flash = 0.0
 	_objective_return_announced = false
@@ -466,6 +635,16 @@ func _on_player_died() -> void:
 		enemy.set_active(false)
 	camera_rig.active = false
 	_set_mouse_visible()
+	if not active_mission.is_empty():
+		var issuer: String = String(active_mission.get("issuer_faction", "ofa"))
+		_adjust_reputation(issuer, -0.12)
+		_adjust_reputation("raiders", 0.01)
+		active_mission = {}
+	kills = 0
+	kill_goal = 0
+	target = null
+	cargo.clear()
+	last_mission_result = {}
 	if audio != null:
 		audio.play("explosion_big", 0.65, 0.0)
 		audio.set_engine(0.0, false)
@@ -475,33 +654,27 @@ func _on_player_died() -> void:
 func request_dock() -> bool:
 	if state != "playing" or player == null or not player.alive:
 		return false
-	var distance: float = player.global_position.distance_to(station.global_position)
-	if distance > RelayStation.DOCK_RADIUS:
-		_add_notice("距离太远  //  靠近开普勒-7 中继站", COLOR_AMBER, 2.4)
+	var dock_station: RelayStation = null
+	var best_distance: float = RelayStation.DOCK_RADIUS + 0.01
+	for candidate: RelayStation in stations:
+		var d: float = player.global_position.distance_to(candidate.global_position)
+		if d <= best_distance:
+			best_distance = d
+			dock_station = candidate
+	if dock_station == null:
+		_add_notice("距离太远  //  靠近 Kepler-7 或 Helios 基地", COLOR_AMBER, 2.4)
 		if audio != null:
 			audio.play("ui", 0.6, -5.0)
 		return false
-	if kills < kill_goal:
-		player.repair()
-		_restock_munitions()
-		if audio != null:
-			audio.play("dock", 1.1, -6.0)
-		_add_notice("已靠港  //  船体修复，弹药与消耗品补满", COLOR_CYAN, 3.2)
-		return true
-
-	credits += CONTRACT_BONUS
-	state = "victory"
-	_capture_auto_fire = false
+	var station_id: String = "kepler7" if dock_station == station else "helios"
+	docked_station_id = station_id
+	last_station_id = station_id
+	nav_station_id = station_id
 	player.set_controls_active(false)
-	for enemy: RaiderShip in enemies:
-		enemy.set_active(false)
-	camera_rig.active = false
-	_set_mouse_visible()
-	if audio != null:
-		audio.play("dock", 0.9, -1.0)
-		audio.set_engine(0.0, false)
-		audio.set_music_ducking(true)
-	_add_notice("合同结算  //  +%s CR" % _format_number(CONTRACT_BONUS), COLOR_AMBER, 5.0)
+	if is_mission_ready_at(station_id):
+		_complete_active_mission()
+		return true
+	_enter_base(station_id)
 	return true
 
 
@@ -519,12 +692,434 @@ func get_result_stats() -> Dictionary:
 		"shield_batteries_used": shield_batteries_used,
 		"nanobots_used": nanobots_used,
 		"missiles_by_type": missiles_by_type.duplicate(),
+		"mission_title": String(last_mission_result.get("title", "自由航行")),
+		"mission_reward": int(last_mission_result.get("reward", 0)),
 	}
 
 
-func _restock_munitions() -> void:
+# ---------------------------------------------------------------------------
+# Career: reputation, cargo, missions, trading, upgrades, persistence
+# ---------------------------------------------------------------------------
+
+
+func _adjust_reputation(faction: String, delta: float) -> void:
+	if not CareerCatalog.FACTIONS.has(faction):
+		return
+	reputation[faction] = clampf(float(reputation.get(faction, 0.0)) + delta, -1.0, 1.0)
+
+
+func cargo_used() -> int:
+	var total: int = 0
+	for qty: int in cargo.values():
+		total += int(qty)
+	return total
+
+
+func cargo_capacity() -> int:
+	return int(CareerCatalog.compute_fit(ship_id, upgrades).get("cargo", 20))
+
+
+func add_cargo(item_id: String, qty: int) -> int:
+	if qty <= 0:
+		return 0
+	if not CareerCatalog.COMMODITIES.has(item_id) and not CareerCatalog.is_mission_item(item_id):
+		return 0
+	var free: int = maxi(0, cargo_capacity() - cargo_used())
+	var added: int = mini(qty, free)
+	if added > 0:
+		cargo[item_id] = int(cargo.get(item_id, 0)) + added
+	return added
+
+
+func remove_cargo(item_id: String, qty: int) -> int:
+	var have: int = int(cargo.get(item_id, 0))
+	var removed: int = mini(maxi(qty, 0), have)
+	if removed <= 0:
+		return 0
+	if have == removed:
+		cargo.erase(item_id)
+	else:
+		cargo[item_id] = have - removed
+	return removed
+
+
+func _tractor_loot() -> int:
+	if state != "playing" or not player.alive:
+		return 0
+	var collected: int = 0
+	var full_notice_shown: bool = false
+	for i: int in range(_pickups.size() - 1, -1, -1):
+		var pickup: Dictionary = _pickups[i]
+		if pickup.position.distance_to(player.global_position) > 220.0:
+			continue
+		var item_id: String = String(pickup.item_id)
+		var wanted: int = int(pickup.qty)
+		var added: int = add_cargo(item_id, wanted)
+		if added <= 0:
+			if not full_notice_shown:
+				full_notice_shown = true
+				_add_notice("货舱已满  //  无法牵引 %s" % CareerCatalog.commodity_name(item_id), COLOR_AMBER, 2.2)
+			continue
+		if added < wanted:
+			pickup.qty = wanted - added
+		else:
+			_free_node_if_valid(pickup.node)
+			_pickups.remove_at(i)
+		collected += added
+		pickups_collected += 1
+		if not active_mission.is_empty() and item_id == String(active_mission.get("mission_item", "")):
+			active_mission["mission_item_collected"] = true
+		_add_notice("牵引回收  //  %s ×%d  ·  货舱 %d/%d" % [
+			CareerCatalog.commodity_name(item_id), added, cargo_used(), cargo_capacity(),
+		], COLOR_CYAN, 2.4)
+		if audio != null:
+			audio.play("pickup", 1.05, -7.0)
+	return collected
+
+
+func get_offers_for_station(station_id: String) -> Array:
+	var issuer: String = String(CareerCatalog.STATIONS.get(station_id, {}).get("issuer", "ofa"))
+	if float(reputation.get(issuer, 0.0)) < CareerCatalog.MIN_JOB_REPUTATION:
+		return []
+	return CareerCatalog.make_offers(station_id, job_serial)
+
+
+func accept_mission(offer: Dictionary) -> bool:
+	if state != "docked" or not active_mission.is_empty():
+		return false
+	active_mission = offer.duplicate(true)
+	active_mission["progress"] = 0
+	active_mission["mission_item_collected"] = false
+	job_serial += 1
+	if base_menu != null:
+		base_menu.close()
+	save_career()
+	_launch_active_mission()
+	return true
+
+
+func abandon_active_mission() -> bool:
+	if state != "docked" or active_mission.is_empty():
+		return false
+	var issuer: String = String(active_mission.get("issuer_faction", "ofa"))
+	_adjust_reputation(issuer, -0.06)
+	active_mission = {}
+	kills = 0
+	kill_goal = 0
+	save_career()
+	return true
+
+
+func is_mission_ready_at(station_id: String) -> bool:
+	if active_mission.is_empty():
+		return false
+	if String(active_mission.get("issuer_station", "")) != station_id:
+		return false
+	if int(active_mission.get("progress", 0)) < int(active_mission.get("required", 0)):
+		return false
+	var item_id: String = String(active_mission.get("mission_item", ""))
+	if not item_id.is_empty() and int(cargo.get(item_id, 0)) <= 0:
+		return false
+	return true
+
+
+func get_mission_objective_text() -> String:
+	if active_mission.is_empty():
+		return "自由航行 // 在基地酒吧接取合同"
+	var required: int = int(active_mission.get("required", 0))
+	var progress: int = int(active_mission.get("progress", 0))
+	var target_slot: int = int(active_mission.get("target_slot", -1))
+	var item_id: String = String(active_mission.get("mission_item", ""))
+	var station_name: String = CareerCatalog.station_title(String(active_mission.get("issuer_station", "kepler7")))
+	if progress < required:
+		if target_slot >= 0:
+			return "击毁指定目标  %d / %d" % [progress, required]
+		return "清除掠夺者  %d / %d" % [progress, required]
+	if not item_id.is_empty() and int(cargo.get(item_id, 0)) <= 0:
+		return "按 B 用牵引光束回收：%s" % CareerCatalog.commodity_name(item_id)
+	return "返回 %s 靠港交付合同" % station_name
+
+
+func get_mission_panel_data() -> Dictionary:
+	if active_mission.is_empty():
+		return {
+			"title": "自由航行",
+			"type": "FREE FLIGHT",
+			"progress": 0,
+			"goal": 0,
+			"objective": get_mission_objective_text(),
+		}
+	return {
+		"title": String(active_mission.get("title", "合同")),
+		"type": CareerCatalog.mission_type_label(String(active_mission.get("type", "clear"))),
+		"progress": int(active_mission.get("progress", 0)),
+		"goal": int(active_mission.get("required", 0)),
+		"objective": get_mission_objective_text(),
+	}
+
+
+func _complete_active_mission() -> void:
+	if active_mission.is_empty():
+		return
+	var completed: Dictionary = active_mission.duplicate(true)
+	var reward: int = int(completed.get("reward", 0))
+	credits += reward
+	missions_completed += 1
+	var issuer: String = String(completed.get("issuer_faction", "ofa"))
+	_adjust_reputation(issuer, float(completed.get("rep_reward", 0.0)))
+	_adjust_reputation("raiders", -0.02)
+	var item_id: String = String(completed.get("mission_item", ""))
+	if not item_id.is_empty():
+		remove_cargo(item_id, 1)
+	last_mission_result = completed
+	active_mission = {}
+	target = null
+	kill_goal = int(completed.get("required", 0))
+	kills = kill_goal
+	state = "victory"
+	_capture_auto_fire = false
+	player.set_controls_active(false)
+	for raider: RaiderShip in enemies:
+		raider.set_active(false)
+	camera_rig.active = false
+	_set_mouse_visible()
+	if base_menu != null:
+		base_menu.close()
+	if audio != null:
+		audio.play("dock", 0.9, -1.0)
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(true)
+	save_career()
+
+
+func repair_cost() -> int:
+	return int(ceil(maxf(0.0, player.max_hull - player.hull) * float(CareerCatalog.HULL_REPAIR_PRICE)))
+
+
+func base_repair_hull() -> bool:
+	if state != "docked":
+		return false
+	var cost: int = repair_cost()
+	if cost <= 0:
+		return false
+	if credits < cost:
+		return false
+	credits -= cost
+	player.repair()
+	save_career()
+	return true
+
+
+func base_buy_commodity(item_id: String, qty: int) -> bool:
+	if state != "docked" or qty <= 0:
+		return false
+	if not CareerCatalog.MARKETS.get(docked_station_id, {}).has(item_id):
+		return false
+	var row: Array = CareerCatalog.market_price(docked_station_id, item_id)
+	var total: int = int(row[0]) * qty
+	if credits < total:
+		return false
+	if cargo_used() + qty > cargo_capacity():
+		return false
+	credits -= total
+	add_cargo(item_id, qty)
+	save_career()
+	return true
+
+
+func base_sell_commodity(item_id: String, qty: int) -> bool:
+	if state != "docked" or qty <= 0:
+		return false
+	if not CareerCatalog.MARKETS.get(docked_station_id, {}).has(item_id):
+		return false
+	if int(cargo.get(item_id, 0)) < qty:
+		return false
+	var row: Array = CareerCatalog.market_price(docked_station_id, item_id)
+	remove_cargo(item_id, qty)
+	credits += int(row[1]) * qty
+	save_career()
+	return true
+
+
+func base_buy_upgrade(upgrade_id: String) -> bool:
+	if state != "docked" or not CareerCatalog.UPGRADES.has(upgrade_id):
+		return false
+	if bool(upgrades.get(upgrade_id, false)):
+		return false
+	var spec: Dictionary = CareerCatalog.UPGRADES[upgrade_id]
+	var required: String = String(spec.get("requires", ""))
+	if not required.is_empty() and not bool(upgrades.get(required, false)):
+		return false
+	var price: int = int(spec["price"])
+	if credits < price:
+		return false
+	credits -= price
+	upgrades[upgrade_id] = true
+	_apply_career_fit(true)
+	save_career()
+	return true
+
+
+func base_buy_supply(supply_id: String) -> bool:
+	if state != "docked" or not CareerCatalog.SUPPLIES.has(supply_id):
+		return false
+	var spec: Dictionary = CareerCatalog.SUPPLIES[supply_id]
+	var price: int = int(spec["price"])
+	var cap: int = int(spec["max"])
+	var kind: String = String(spec["kind"])
+	var current: int = 0
+	if kind == "consumable":
+		current = player.shield_batteries if supply_id == "shield_battery" else player.nanobots
+	elif kind == "countermeasure":
+		current = countermeasures
+	else:
+		current = int(missile_stock.get(StringName(supply_id), 0))
+	if current >= cap or credits < price:
+		return false
+	credits -= price
+	if kind == "consumable":
+		if supply_id == "shield_battery":
+			player.shield_batteries += 1
+		else:
+			player.nanobots += 1
+	elif kind == "countermeasure":
+		countermeasures += 1
+	else:
+		var key: StringName = StringName(supply_id)
+		missile_stock[key] = int(missile_stock.get(key, 0)) + 1
+	save_career()
+	return true
+
+
+func base_buy_ship(new_ship_id: String) -> bool:
+	if state != "docked" or not CareerCatalog.SHIPS.has(new_ship_id) or new_ship_id == ship_id:
+		return false
+	var target_price: int = int(CareerCatalog.ship(new_ship_id)["price"])
+	var trade_in: int = int(CareerCatalog.ship(ship_id)["trade_in"])
+	var net_cost: int = target_price - trade_in
+	if net_cost > 0:
+		if credits < net_cost:
+			return false
+		credits -= net_cost
+	else:
+		credits += -net_cost
+	ship_id = new_ship_id
+	_apply_career_fit(true)
+	player.repair()
+	save_career()
+	return true
+
+
+func bribe_cost() -> int:
+	return CareerCatalog.BRIBE_COST
+
+
+func base_bribe() -> bool:
+	if state != "docked" or credits < CareerCatalog.BRIBE_COST:
+		return false
+	var issuer: String = String(CareerCatalog.STATIONS.get(docked_station_id, {}).get("issuer", "ofa"))
+	credits -= CareerCatalog.BRIBE_COST
+	_adjust_reputation(issuer, CareerCatalog.BRIBE_REPUTATION)
+	save_career()
+	return true
+
+
+func _apply_career_fit(refill: bool = true) -> void:
+	player.apply_fit(CareerCatalog.compute_fit(ship_id, upgrades), refill)
+
+
+func has_save() -> bool:
+	return save_enabled and FileAccess.file_exists(save_path)
+
+
+func save_career() -> bool:
+	if not save_enabled:
+		return false
+	var stock: Dictionary = {}
+	for id: StringName in CombatCatalog.MISSILE_ORDER:
+		stock[String(id)] = int(missile_stock.get(id, 0))
+	var payload: Dictionary = {
+		"version": 1,
+		"credits": credits,
+		"cargo": cargo.duplicate(),
+		"ship_id": ship_id,
+		"upgrades": upgrades.duplicate(),
+		"shield_batteries": player.shield_batteries,
+		"nanobots": player.nanobots,
+		"countermeasures": countermeasures,
+		"missile_stock": stock,
+		"reputation": reputation.duplicate(),
+		"job_serial": job_serial,
+		"missions_completed": missions_completed,
+		"last_station_id": last_station_id,
+		"active_mission": active_mission.duplicate(true) if not active_mission.is_empty() else {},
+		"hull": player.hull,
+	}
+	var file: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return true
+
+
+func _load_career() -> bool:
+	if not save_enabled or not FileAccess.file_exists(save_path):
+		return false
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if not parsed is Dictionary:
+		return false
+	var data: Dictionary = parsed
+	credits = int(data.get("credits", START_CREDITS))
+	cargo = {}
+	for key: Variant in (data.get("cargo", {}) as Dictionary).keys():
+		var item_id: String = String(key)
+		if CareerCatalog.COMMODITIES.has(item_id) or CareerCatalog.is_mission_item(item_id):
+			cargo[item_id] = int(data["cargo"][key])
+	ship_id = String(data.get("ship_id", "kestrel"))
+	if not CareerCatalog.SHIPS.has(ship_id):
+		ship_id = "kestrel"
+	upgrades = {}
+	for upgrade_id: String in CareerCatalog.UPGRADE_ORDER:
+		if bool((data.get("upgrades", {}) as Dictionary).get(upgrade_id, false)):
+			upgrades[upgrade_id] = true
+	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
+	for faction: String in CareerCatalog.FACTION_ORDER:
+		reputation[faction] = clampf(float((data.get("reputation", {}) as Dictionary).get(faction, reputation[faction])), -1.0, 1.0)
+	job_serial = int(data.get("job_serial", 0))
+	missions_completed = int(data.get("missions_completed", 0))
+	last_station_id = String(data.get("last_station_id", "kepler7"))
+	if not CareerCatalog.STATIONS.has(last_station_id):
+		last_station_id = "kepler7"
+	docked_station_id = last_station_id
+	nav_station_id = last_station_id
+	var saved_mission: Variant = data.get("active_mission", {})
+	active_mission = (saved_mission as Dictionary).duplicate(true) if saved_mission is Dictionary and not (saved_mission as Dictionary).is_empty() else {}
+	if not active_mission.is_empty():
+		for int_key: String in ["progress", "required", "target_slot", "reward", "difficulty"]:
+			active_mission[int_key] = int(active_mission.get(int_key, 0))
+		active_mission["rep_reward"] = float(active_mission.get("rep_reward", 0.0))
+		var loaded_slots: Array = []
+		for slot: Variant in active_mission.get("slots", []):
+			loaded_slots.append(int(slot))
+		active_mission["slots"] = loaded_slots
+	last_mission_result = {}
+	kills = 0
+	kill_goal = int(active_mission.get("required", 0)) if not active_mission.is_empty() else 0
+	player.reset_state(Transform3D.IDENTITY, 0.0)
+	_apply_career_fit(true)
+	player.hull = clampf(float(data.get("hull", player.max_hull)), 1.0, player.max_hull)
+	player.shield_batteries = clampi(int(data.get("shield_batteries", CombatCatalog.MAX_SHIELD_BATTERIES)), 0, CombatCatalog.MAX_SHIELD_BATTERIES)
+	player.nanobots = clampi(int(data.get("nanobots", CombatCatalog.MAX_NANOBOTS)), 0, CombatCatalog.MAX_NANOBOTS)
+	countermeasures = clampi(int(data.get("countermeasures", CombatCatalog.MAX_COUNTERMEASURES)), 0, max_countermeasures)
 	missile_stock = CombatCatalog.default_missile_stock()
-	countermeasures = max_countermeasures
+	for id: StringName in CombatCatalog.MISSILE_ORDER:
+		var saved_stock: Dictionary = data.get("missile_stock", {})
+		missile_stock[id] = clampi(int(saved_stock.get(String(id), int(missile_stock[id]))), 0, int(CombatCatalog.MISSILES[id]["stock"]))
+	selected_missile = CombatCatalog.JAVELIN
+	player.select_weapon(0)
+	player.visible = true
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -551,6 +1146,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if key == KEY_ENTER or key == KEY_KP_ENTER:
 				start_game()
 				get_viewport().set_input_as_handled()
+			elif key == KEY_N:
+				start_new_career(true)
+				get_viewport().set_input_as_handled()
 			elif key == KEY_H:
 				hud.call("_show_help", "title")
 			elif key == KEY_ESCAPE:
@@ -563,6 +1161,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.call("_show_help", "pause")
 			elif key == KEY_TAB:
 				_cycle_target()
+			elif key == KEY_T:
+				_cycle_nav_station()
+			elif key == KEY_B:
+				_tractor_loot()
 			elif key == KEY_Q:
 				_fire_missile()
 			elif key == KEY_C:
@@ -577,6 +1179,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_select_missile_slot(int(key - KEY_5))
 			elif key == KEY_E:
 				request_dock()
+		"docked":
+			if key == KEY_ESCAPE:
+				leave_base()
+				get_viewport().set_input_as_handled()
 		"paused":
 			if key == KEY_ESCAPE:
 				resume_game()
@@ -657,10 +1263,12 @@ func _update_notices(delta: float) -> void:
 
 
 func _update_objective() -> void:
-	if kills >= kill_goal and not _objective_return_announced:
+	if active_mission.is_empty():
+		return
+	if int(active_mission.get("progress", 0)) >= int(active_mission.get("required", 0)) and not _objective_return_announced:
 		_objective_return_announced = true
 		target = null
-		_add_notice("航道已肃清  //  返回开普勒-7，中继站按 E 靠港", COLOR_AMBER, 6.0)
+		_add_notice(get_mission_objective_text(), COLOR_AMBER, 5.0)
 		if audio != null:
 			audio.play("pickup", 0.85, -7.0)
 
@@ -706,10 +1314,7 @@ func _ensure_target_valid() -> void:
 	if target != null and not is_instance_valid(target):
 		target = null
 	if target == null or not target.alive:
-		if kills < kill_goal:
-			_select_best_target()
-		else:
-			target = null
+		_select_best_target()
 
 
 # ---------------------------------------------------------------------------
@@ -1282,26 +1887,56 @@ func _update_incoming_missiles(delta: float) -> void:
 func _on_raider_destroyed(raider: RaiderShip) -> void:
 	if state != "playing":
 		return
-	kills += 1
-	credits += raider.kill_reward
+	var slot_index: int = enemies.find(raider)
+	var mission: Dictionary = active_mission
+	var mission_item: String = String(mission.get("mission_item", ""))
+	var target_slot: int = int(mission.get("target_slot", -1))
+	var counts: bool = not mission.is_empty() and (target_slot < 0 or target_slot == slot_index)
+	if counts:
+		var next_progress: int = mini(int(mission.get("required", 0)), int(mission.get("progress", 0)) + 1)
+		mission["progress"] = next_progress
+		active_mission = mission
+		kills = next_progress
+	_adjust_reputation("raiders", -0.025)
+	_adjust_reputation("ofa", 0.005)
+	_adjust_reputation("helios", 0.003)
 	_spawn_explosion(raider.global_position, 2.0 if raider.is_ace else 1.15)
-	_spawn_pickup(raider.global_position, 420 if raider.is_ace else 180, raider.velocity * 0.25)
+	var dropped_item: String = ""
+	var dropped_qty: int = 1
+	if not mission_item.is_empty() and target_slot == slot_index:
+		dropped_item = mission_item
+		_add_notice("击毁 %s  //  掉落 %s · 按 B 牵引" % [raider.display_name, CareerCatalog.commodity_name(mission_item)], COLOR_AMBER, 4.2)
+	else:
+		var loot_pool: Array[String] = ["ship_parts", "medicine", "rations", "ship_parts", "light_arms", "luxury"]
+		dropped_item = loot_pool[(int(mission_time * 7.0) + slot_index * 3) % loot_pool.size()]
+		if raider.is_ace:
+			dropped_item = "luxury"
+			dropped_qty = 2
+		_add_notice("击毁 %s  //  掉落了 %s ×%d · 按 B 牵引" % [raider.display_name, CareerCatalog.commodity_name(dropped_item), dropped_qty], COLOR_AMBER, 3.8)
+	_spawn_pickup(raider.global_position, dropped_item, dropped_qty, raider.velocity * 0.25)
 	if audio != null:
 		audio.play("explosion_big" if raider.is_ace else "explosion", 0.95 if raider.is_ace else 1.05, 0.0)
-	_add_notice("击毁 %s  //  +%s CR" % [raider.display_name, _format_number(raider.kill_reward)], COLOR_AMBER, 3.6)
 	if target == raider:
 		target = null
 	_update_objective()
-	if kills < kill_goal:
-		call_deferred("_ensure_target_valid")
+	call_deferred("_ensure_target_valid")
 
 
-func _spawn_pickup(position_at: Vector3, value: int, initial_velocity: Vector3) -> void:
+func _spawn_pickup(position_at: Vector3, item_id: String, qty: int, initial_velocity: Vector3) -> void:
 	var node := Node3D.new()
-	node.name = "SalvageCore"
+	node.name = "CargoPod"
 	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	var glow: StandardMaterial3D = MeshKit.glow_material(Color("#ffc76a"), 4.6)
-	var shell: StandardMaterial3D = MeshKit.material(Color("#8b6a3e"), 0.65, 0.32, Color("#ffb454"), 0.8)
+	var glow_color: Color = Color("#ffc76a")
+	if CareerCatalog.is_mission_item(item_id):
+		glow_color = Color("#c99bff")
+	elif item_id == "ship_parts":
+		glow_color = Color("#75d7ff")
+	elif item_id == "medicine":
+		glow_color = Color("#8af7c7")
+	elif item_id == "luxury":
+		glow_color = Color("#ffb454")
+	var glow: StandardMaterial3D = MeshKit.glow_material(glow_color, 4.6)
+	var shell: StandardMaterial3D = MeshKit.material(Color("#8b6a3e"), 0.65, 0.32, glow_color, 0.8)
 	MeshKit.part(node, "Core", MeshKit.sphere(0.72, 1.44, 12, 6), glow, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.35, 1.0))
 	MeshKit.part(node, "CageA", MeshKit.torus(0.95, 1.18, 16, 6), shell, Vector3.ZERO, Vector3(0, 0, 0))
 	MeshKit.part(node, "CageB", MeshKit.torus(0.95, 1.18, 16, 6), shell, Vector3.ZERO, Vector3(90, 0, 0))
@@ -1313,10 +1948,10 @@ func _spawn_pickup(position_at: Vector3, value: int, initial_velocity: Vector3) 
 		"position": position_at,
 		"velocity": Vector3(_rng.randf_range(-4.0, 4.0), _rng.randf_range(1.5, 5.0), _rng.randf_range(-4.0, 4.0)) + initial_velocity,
 		"age": 0.0,
-		"life": 26.0,
-		"value": value,
+		"life": 45.0,
+		"item_id": item_id,
+		"qty": qty,
 		"phase": _rng.randf() * TAU,
-		"collected": false,
 	})
 
 
@@ -1335,15 +1970,6 @@ func _update_pickups(delta: float) -> void:
 			node.global_position = pickup.position + Vector3(0, 1.4 * sin(float(pickup.age) * 2.2 + pickup.phase), 0)
 			node.rotate_y(delta * 1.15)
 			node.rotate_x(delta * 0.42)
-		if player.alive and player.global_position.distance_to(pickup.position) < 19.0:
-			credits += int(pickup.value)
-			pickups_collected += 1
-			_add_notice("回收打捞核心  //  +%s CR" % _format_number(int(pickup.value)), COLOR_AMBER, 2.8)
-			_spawn_hit_sparks(pickup.position, Color(2.6, 1.5, 0.45, 0.9), 1.0)
-			if audio != null:
-				audio.play("pickup", 1.0, -5.0)
-			_free_node_if_valid(node)
-			_pickups.remove_at(i)
 
 
 # ---------------------------------------------------------------------------
@@ -1506,17 +2132,18 @@ func _parse_capture_args() -> void:
 
 func _run_capture() -> void:
 	_capture_active = true
+	save_enabled = false
 	await get_tree().process_frame
 	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
 	match _capture_mode:
 		"flight":
-			start_game()
+			start_game(false)
 			var mouse: Vector2 = Vector2(viewport_size.x * 0.605, viewport_size.y * 0.46)
 			_set_forced_hud_mouse(mouse)
 			player.set_control_override(mouse, 1.0, 0.0, 0.0, false)
 			await _wait_physics_frames(125)
 		"combat":
-			start_game()
+			start_game(false)
 			var mouse_mid: Vector2 = viewport_size * 0.5
 			_set_forced_hud_mouse(mouse_mid)
 			# Stage the brawl in the clear approach lane before the rocks begin.
@@ -1566,30 +2193,44 @@ func _run_capture() -> void:
 			await _wait_physics_frames(24)
 			player.set_control_override(mouse_mid, 0.0, 0.0, 0.0, false)
 		"pause":
-			start_game()
+			start_game(false)
 			await _wait_physics_frames(25)
 			pause_game()
 			await _wait_process_frames(10)
 		"victory":
-			start_game()
+			start_game(false)
 			await _wait_physics_frames(20)
-			kills = kill_goal
-			credits += 4850
 			mission_time = 86.0
 			shots_fired = 148
 			shots_hit = 91
 			missiles_fired = 2
 			target = null
+			active_mission["progress"] = int(active_mission.get("required", 3))
+			kills = int(active_mission.get("required", 3))
 			player.global_position = station.global_position + Vector3(0, 0, 42)
 			player.linear_velocity = Vector3.ZERO
 			player.reset_physics_interpolation()
 			request_dock()
 			await _wait_process_frames(10)
 		"dead":
-			start_game()
+			start_game(false)
 			await _wait_physics_frames(10)
 			player.apply_damage(400.0, Vector3.ZERO)
 			await _wait_process_frames(10)
+		"base", "trade", "equipment", "ship":
+			start_game(false)
+			await _wait_physics_frames(8)
+			player.global_position = station.global_position + Vector3(0, 0, 42)
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+			request_dock()
+			if _capture_mode == "base":
+				abandon_active_mission()
+				base_menu.refresh()
+			elif _capture_mode != "base":
+				base_menu._set_tab(_capture_mode)
+			await _wait_process_frames(12)
 		"help":
 			camera_rig.title_drift = true
 			await _wait_process_frames(22)

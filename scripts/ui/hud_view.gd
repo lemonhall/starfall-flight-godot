@@ -56,6 +56,9 @@ func _draw() -> void:
 		if game.help_open:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.015, 0.03, 0.58))
 		return
+	if state == "docked":
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.004, 0.012, 0.026, 0.94))
+		return
 	if state == "paused" or state == "dead" or state == "victory":
 		_draw_hud(false)
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.015, 0.03, 0.63))
@@ -122,7 +125,7 @@ func _draw_title_backdrop() -> void:
 	_text(card_rect.position + Vector2(14, 20), "TRIAL FLIGHT MANIFEST", 11, CYAN, font_mono)
 	_text(card_rect.position + Vector2(14, 55), "01", 25, WHITE, font_display)
 	_text(card_rect.position + Vector2(55, 55), "中继站", 15, MUTED, font_ui)
-	_text(card_rect.position + Vector2(14, 87), "05", 25, AMBER, font_display)
+	_text(card_rect.position + Vector2(14, 87), "03", 25, AMBER, font_display)
 	_text(card_rect.position + Vector2(55, 87), "掠夺者", 15, MUTED, font_ui)
 	_text(card_rect.position + Vector2(14, 119), "∞", 25, CYAN, font_display)
 	_text(card_rect.position + Vector2(55, 119), "自由航向", 15, MUTED, font_ui)
@@ -189,11 +192,12 @@ func _draw_mission_panel(w: float, _h: float) -> void:
 	draw_rect(Rect2(origin, Vector2(416, 116)), PANEL)
 	draw_rect(Rect2(origin, Vector2(3, 116)), AMBER)
 	draw_line(origin + Vector2(3, 0), origin + Vector2(416, 0), Color(PANEL_LINE, 0.75), 1.0)
-	_text(origin + Vector2(18, 23), "O F A  //  C O N T R A C T  0 1", 12, CYAN, font_mono)
-	_text(origin + Vector2(18, 52), "碎星带清剿", 25, WHITE, font_bold)
-	var kills: int = game.kills
-	var goal: int = game.kill_goal
-	_text(origin + Vector2(18, 79), "掠 夺 者 已 清 除", 13, MUTED, font_ui)
+	var data: Dictionary = game.call("get_mission_panel_data")
+	var kills: int = int(data.get("progress", 0))
+	var goal: int = int(data.get("goal", 0))
+	_text(origin + Vector2(18, 23), "C A R E E R  //  %s" % String(data.get("type", "FREE FLIGHT")), 12, CYAN, font_mono)
+	_text(origin + Vector2(18, 52), String(data.get("title", "自由航行")), 22, WHITE, font_bold)
+	_text(origin + Vector2(18, 79), "掠 夺 者 已 清 除" if goal > 0 else "当 前 无 合 同", 13, MUTED, font_ui)
 	# Segmented kill tally.
 	var tally_x: float = origin.x + 162.0
 	for i: int in goal:
@@ -203,9 +207,9 @@ func _draw_mission_panel(w: float, _h: float) -> void:
 		if filled:
 			draw_line(pips_rect.position + Vector2(3, 5), pips_rect.position + Vector2(7, 9), Color("#1b2530"), 2.0)
 			draw_line(pips_rect.position + Vector2(7, 9), pips_rect.position + Vector2(14, 2), Color("#1b2530"), 2.0)
-	_text(origin + Vector2(346, 79), "%d / %d" % [kills, goal], 16, AMBER, font_mono)
-	var objective_text: String = "清除掠夺者编队，夺回碎石带航道" if kills < goal else "返回开普勒-7 中继站，按 E 靠港"
-	_text(origin + Vector2(18, 103), objective_text, 14, AMBER if kills >= goal else Color("#c4d9e8"), font_ui)
+	if goal > 0:
+		_text(origin + Vector2(306, 79), "%d / %d" % [kills, goal], 16, AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 92.0)
+	_text(origin + Vector2(18, 103), String(data.get("objective", "")), 14, AMBER if goal > 0 and kills >= goal else Color("#c4d9e8"), font_ui)
 
 
 func _draw_compass(player: PlayerShip, w: float) -> void:
@@ -248,7 +252,7 @@ func _draw_compass(player: PlayerShip, w: float) -> void:
 		return
 	flat_forward = flat_forward.normalized()
 	var flat_right: Vector3 = flat_forward.cross(Vector3.UP).normalized()
-	var station_offset: Vector3 = game.station.global_position - player.global_position
+	var station_offset: Vector3 = game.call("get_station_by_id", game.nav_station_id).global_position - player.global_position
 	var station_bearing: float = rad_to_deg(atan2(station_offset.dot(flat_right), station_offset.dot(flat_forward)))
 	var station_x: float = cx + clampf(station_bearing, -54.0, 54.0) * pixels_per_degree
 	if absf(station_bearing) <= 54.0:
@@ -286,8 +290,9 @@ func _draw_credits(w: float) -> void:
 		int(game.missile_stock.get(CombatCatalog.JAVELIN, 0)), int(game.missile_stock.get(CombatCatalog.ERASER, 0)),
 		int(game.missile_stock.get(CombatCatalog.STALKER, 0)), int(game.countermeasures),
 	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
-	_text(Vector2(left, 210.0), "航时 %s  ·  TAB 目标  ·  %s" % [
-		_format_time(float(game.mission_time)), String(missile_spec["note"]),
+	_text(Vector2(left, 210.0), "航时 %s · 货舱 %d/%d · T %s" % [
+		_format_time(float(game.mission_time)), int(game.call("cargo_used")), int(game.call("cargo_capacity")),
+		CareerCatalog.station_title(String(game.nav_station_id)),
 	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 
 
@@ -311,7 +316,7 @@ func _draw_reticles(player: PlayerShip, w: float, h: float) -> void:
 	var camera: Camera3D = player.camera
 	if camera == null:
 		return
-	var weapon_ratio: float = clampf(player.weapon_energy / PlayerShip.MAX_WEAPON_ENERGY, 0.0, 1.0)
+	var weapon_ratio: float = clampf(player.weapon_energy / maxf(player.max_weapon_energy, 1.0), 0.0, 1.0)
 	var target = game.target
 	var lead_pip: Vector2 = Vector2.ZERO
 	var has_lead_pip: bool = false
@@ -506,8 +511,8 @@ func _draw_radar(player: PlayerShip, w: float, h: float) -> void:
 			var dot_radius: float = clampf(float(obstacle.get("visual_radius", 4.0)) * 0.08, 0.8, 2.6)
 			draw_circle(center + local, dot_radius, Color(0.62, 0.72, 0.8, 0.34))
 
-	# Station diamond.
-	var station_offset: Vector3 = game.station.global_position - player.global_position
+	# Navigation-point station diamond.
+	var station_offset: Vector3 = game.call("get_station_by_id", game.nav_station_id).global_position - player.global_position
 	var station_local := Vector2(station_offset.dot(right), -station_offset.dot(forward)) * scale
 	var station_clamped: bool = station_local.length() > radius - 8.0
 	if station_clamped:
@@ -556,31 +561,31 @@ func _draw_player_status(player: PlayerShip, _w: float, h: float) -> void:
 	var origin := Vector2(42.0, h - 198.0)
 	draw_rect(Rect2(origin, Vector2(326.0, 164.0)), PANEL)
 	draw_rect(Rect2(origin, Vector2(326, 2)), Color(PANEL_LINE, 0.65))
-	_text(origin + Vector2(16, 24), "KESTREL-IX", 15, WHITE, font_display)
-	_text(origin + Vector2(124, 24), "//  护航截击机", 12, MUTED, font_ui)
-	_text(origin + Vector2(220, 24), "F/G 消耗品就绪", 11, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 90.0)
+	var ship_key: String = String(game.ship_id)
+	_text(origin + Vector2(16, 24), CareerCatalog.ship_name(ship_key), 15, WHITE, font_display)
+	_text(origin + Vector2(132, 24), "//  " + String(CareerCatalog.ship(ship_key).get("role", "")), 11, MUTED, font_ui, HORIZONTAL_ALIGNMENT_RIGHT, 178.0)
 	var bar_left: float = origin.x + 16.0
 	var bar_width: float = 294.0
 	# Shield: type + capacity + offline reboot countdown.
 	var shield_color: Color = CombatCatalog.shield_color(player.shield_type)
 	if player.shield_online:
 		_text(Vector2(bar_left, origin.y + 47.0), "护盾  " + CombatCatalog.shield_display(player.shield_type), 12, shield_color, font_ui)
-		_text(Vector2(bar_left, origin.y + 47.0), "%03d" % int(ceilf(player.shield)), 14, shield_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
-		_draw_bar(Rect2(bar_left, origin.y + 54.0, bar_width, 6.0), player.shield / PlayerShip.MAX_SHIELD, shield_color, 16)
+		_text(Vector2(bar_left, origin.y + 47.0), "%03d / %03d" % [int(ceilf(player.shield)), int(ceilf(player.max_shield))], 14, shield_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+		_draw_bar(Rect2(bar_left, origin.y + 54.0, bar_width, 6.0), player.shield / maxf(player.max_shield, 1.0), shield_color, 16)
 	else:
 		_text(Vector2(bar_left, origin.y + 47.0), "护盾离线  //  %.1fs 后重启" % player.shield_reboot_remaining, 12, AMBER, font_ui)
 		_draw_bar(Rect2(bar_left, origin.y + 54.0, bar_width, 6.0), 0.0, Color(AMBER, 0.4), 16)
 	# Hull.
-	var hull_ratio: float = player.hull / PlayerShip.MAX_HULL
+	var hull_ratio: float = player.hull / maxf(player.max_hull, 1.0)
 	var hull_color: Color = GREEN if hull_ratio > 0.5 else (AMBER if hull_ratio > 0.25 else RED)
 	_text(Vector2(bar_left, origin.y + 75.0), "船体  HULL", 12, Color(hull_color, 1.0), font_ui)
-	_text(Vector2(bar_left, origin.y + 75.0), "%03d" % int(ceilf(player.hull)), 14, hull_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_text(Vector2(bar_left, origin.y + 75.0), "%03d / %03d" % [int(ceilf(player.hull)), int(ceilf(player.max_hull))], 14, hull_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
 	_draw_bar(Rect2(bar_left, origin.y + 82.0, bar_width, 6.0), hull_ratio, hull_color, 16)
 	# Weapon capacitor.
 	var energy_color: Color = player.active_weapon()["ui_color"]
-	var energy_ratio: float = clampf(player.weapon_energy / PlayerShip.MAX_WEAPON_ENERGY, 0.0, 1.0)
+	var energy_ratio: float = clampf(player.weapon_energy / maxf(player.max_weapon_energy, 1.0), 0.0, 1.0)
 	_text(Vector2(bar_left, origin.y + 103.0), "武器电容  POWER", 12, energy_color, font_ui)
-	_text(Vector2(bar_left, origin.y + 103.0), "%03d" % int(ceilf(player.weapon_energy)), 14, energy_color if energy_ratio > 0.15 else AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_text(Vector2(bar_left, origin.y + 103.0), "%03d / %03d" % [int(ceilf(player.weapon_energy)), int(ceilf(player.max_weapon_energy))], 14, energy_color if energy_ratio > 0.15 else AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
 	_draw_bar(Rect2(bar_left, origin.y + 110.0, bar_width, 5.0), energy_ratio, energy_color if energy_ratio > 0.2 else AMBER, 20)
 	# Thruster charge.
 	_text(Vector2(bar_left, origin.y + 131.0), "加力  THRUSTER", 11, Color(AMBER, 0.95), font_ui)
@@ -613,27 +618,38 @@ func _draw_throttle(player: PlayerShip, w: float, h: float) -> void:
 
 
 func _draw_station_marker(player: PlayerShip, w: float, h: float) -> void:
-	var station_pos: Vector3 = game.station.global_position
 	var camera: Camera3D = player.camera
-	var distance: float = player.global_position.distance_to(station_pos)
-	if distance < 70.0:
-		return
-	var color: Color = AMBER if game.kills >= game.kill_goal else CYAN
 	var pulse: float = 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.004)
-	if camera.is_position_behind(station_pos):
-		_draw_station_edge(station_pos, color, distance, w, h)
-		return
-	var point: Vector2 = camera.unproject_position(station_pos)
-	if point.x < 36.0 or point.x > w - 36.0 or point.y < 150.0 or point.y > h - 145.0:
-		_draw_station_edge(station_pos, color, distance, w, h)
-		return
-	_draw_diamond(point, 8.0 + pulse * 2.0, Color(color, 0.95), false)
-	draw_arc(point, 15.0, 0.0, TAU, 20, Color(color, 0.35), 1.0, true)
-	_text(Vector2(point.x - 90.0, point.y - 19.0), "KEPLER-7  中继站", 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 180.0, true)
-	_text(Vector2(point.x - 80.0, point.y + 31.0), "%03d m" % int(roundf(distance)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 160.0, true)
+	for station_id: String in CareerCatalog.STATION_ORDER:
+		var station_node: RelayStation = game.call("get_station_by_id", station_id)
+		var station_pos: Vector3 = station_node.global_position
+		var distance: float = player.global_position.distance_to(station_pos)
+		if distance < 70.0:
+			continue
+		var selected: bool = station_id == String(game.nav_station_id)
+		var ready: bool = bool(game.call("is_mission_ready_at", station_id))
+		var color: Color = AMBER if ready else (CYAN if selected else Color(CYAN, 0.62))
+		var label: String = career_station_title(station_id)
+		if camera.is_position_behind(station_pos):
+			_draw_station_edge(station_pos, color, distance, w, h, label if selected else "")
+			continue
+		var point: Vector2 = camera.unproject_position(station_pos)
+		if point.x < 36.0 or point.x > w - 36.0 or point.y < 150.0 or point.y > h - 145.0:
+			_draw_station_edge(station_pos, color, distance, w, h, label if selected else "")
+			continue
+		_draw_diamond(point, 8.0 + pulse * 2.0, Color(color, 0.95), false)
+		draw_arc(point, 15.0, 0.0, TAU, 20, Color(color, 0.35), 1.0, true)
+		if selected:
+			_text(Vector2(point.x - 110.0, point.y - 19.0), "◆ " + label, 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 220.0, true)
+			_text(Vector2(point.x - 80.0, point.y + 31.0), "%03d m" % int(roundf(distance)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 160.0, true)
 
 
-func _draw_station_edge(world_position: Vector3, color: Color, distance: float, w: float, h: float) -> void:
+func career_station_title(station_id: String) -> String:
+	# Kept as a tiny formatting passthrough so this view has no gameplay logic.
+	return CareerCatalog.station_title(station_id)
+
+
+func _draw_station_edge(world_position: Vector3, color: Color, distance: float, w: float, h: float, label: String = "KEPLER-7 RELAY") -> void:
 	var camera: Camera3D = game.player.camera
 	var direction: Vector2 = _edge_direction(world_position, camera)
 	var edge: Vector2 = _edge_point(direction, w, h, 118.0)
@@ -644,15 +660,28 @@ func _draw_station_edge(world_position: Vector3, color: Color, distance: float, 
 	_draw_diamond(edge, 7.0, color, false)
 	draw_line(edge, edge + direction * 14.0, color, 2.0, true)
 	var label_pos: Vector2 = edge - direction * 14.0 - perpendicular * 20.0
-	_text(Vector2(label_pos.x - 120.0, label_pos.y + 4.0), "KEPLER-7  //  %03d m" % int(roundf(distance)), 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 240.0, true)
+	if not label.is_empty():
+		_text(Vector2(label_pos.x - 140.0, label_pos.y + 4.0), "%s  //  %03d m" % [label, int(roundf(distance))], 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 280.0, true)
 
 
 func _draw_dock_prompt(player: PlayerShip, _w: float, h: float) -> void:
-	var distance: float = player.global_position.distance_to(game.station.global_position)
-	var in_zone: bool = distance <= RelayStation.DOCK_RADIUS
+	var in_zone: bool = false
+	var dock_id: String = ""
+	var dock_distance: float = 0.0
+	for station_id: String in CareerCatalog.STATION_ORDER:
+		var station_node: RelayStation = game.call("get_station_by_id", station_id)
+		var d: float = player.global_position.distance_to(station_node.global_position)
+		if d <= RelayStation.DOCK_RADIUS:
+			in_zone = true
+			dock_id = station_id
+			dock_distance = d
+			break
 	if not in_zone:
-		if game.kills >= game.kill_goal and distance < 300.0:
-			_text(Vector2(size.x * 0.5 - 180.0, h - 242.0), "已进入开普勒-7 进近航道  ·  距离靠港 %.0f m" % distance, 14, Color(AMBER, 0.9), font_ui, HORIZONTAL_ALIGNMENT_CENTER, 360.0, true)
+		for station_id: String in CareerCatalog.STATION_ORDER:
+			var station_node: RelayStation = game.call("get_station_by_id", station_id)
+			var d: float = player.global_position.distance_to(station_node.global_position)
+			if bool(game.call("is_mission_ready_at", station_id)) and d < 300.0:
+				_text(Vector2(size.x * 0.5 - 240.0, h - 242.0), "已进入 %s 进近航道  ·  距离靠港 %.0f m" % [CareerCatalog.station_title(station_id), d], 14, Color(AMBER, 0.9), font_ui, HORIZONTAL_ALIGNMENT_CENTER, 480.0, true)
 		return
 	var rect := Rect2(size.x * 0.5 - 186.0, h - 252.0, 372.0, 49.0)
 	draw_rect(rect, Color(0.055, 0.045, 0.028, 0.88))
@@ -661,7 +690,8 @@ func _draw_dock_prompt(player: PlayerShip, _w: float, h: float) -> void:
 	var key_rect := Rect2(rect.position + Vector2(12.0, 10.0), Vector2(30.0, 28.0))
 	draw_rect(key_rect, AMBER)
 	_text(key_rect.position + Vector2(0, 21.0), "E", 18, DEEP, font_display, HORIZONTAL_ALIGNMENT_CENTER, 30.0)
-	var prompt: String = "靠港结算合同" if game.kills >= game.kill_goal else "靠港 · 修复船体并补满弹药 / 消耗品"
+	var ready: bool = bool(game.call("is_mission_ready_at", dock_id))
+	var prompt: String = "靠港交付合同 · %s" % CareerCatalog.station_title(dock_id) if ready else "靠港 · %s" % CareerCatalog.station_title(dock_id)
 	_text(Vector2(rect.position.x + 54.0, rect.position.y + 31.0), prompt, 18, Color("#ffe8c4"), font_bold)
 
 

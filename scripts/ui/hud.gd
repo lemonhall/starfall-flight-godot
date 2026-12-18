@@ -4,6 +4,7 @@ extends CanvasLayer
 ## by HudView below them.
 
 signal start_requested
+signal new_career_requested
 signal resume_requested
 signal restart_requested
 signal title_requested
@@ -13,6 +14,7 @@ var game: Node
 var view: HudView
 
 var _title_box: VBoxContainer
+var _title_start_button: Button
 var _pause_overlay: CenterContainer
 var _result_overlay: CenterContainer
 var _help_overlay: CenterContainer
@@ -149,13 +151,16 @@ func _rule(color: Color, height: float = 1.0) -> ColorRect:
 func _build_title_controls() -> void:
 	_title_box = VBoxContainer.new()
 	_title_box.name = "TitleControls"
-	_title_box.position = Vector2(94.0, 612.0)
-	_title_box.size = Vector2(392.0, 180.0)
+	_title_box.position = Vector2(94.0, 574.0)
+	_title_box.size = Vector2(392.0, 236.0)
 	_title_box.add_theme_constant_override("separation", 10)
 	add_child(_title_box)
-	var start_button := _button("启动引擎   [ ENTER ]", true, 392.0, 54.0)
-	start_button.pressed.connect(func() -> void: start_requested.emit())
-	_title_box.add_child(start_button)
+	_title_start_button = _button("启动引擎   [ ENTER ]", true, 392.0, 54.0)
+	_title_start_button.pressed.connect(func() -> void: start_requested.emit())
+	_title_box.add_child(_title_start_button)
+	var new_button := _button("新建航程   [ N ]", false, 392.0, 44.0)
+	new_button.pressed.connect(func() -> void: new_career_requested.emit())
+	_title_box.add_child(new_button)
 	var help_button := _button("操控简报   [ H ]", false, 392.0, 46.0)
 	help_button.pressed.connect(func() -> void: _show_help("title"))
 	_title_box.add_child(help_button)
@@ -197,7 +202,7 @@ func _build_pause_panel() -> void:
 	var help_button := _button("查看操控简报   [ H ]", false, 512.0, 44.0)
 	help_button.pressed.connect(func() -> void: _show_help("pause"))
 	box.add_child(help_button)
-	var retry_button := _button("重新开始试航", false, 512.0, 44.0)
+	var retry_button := _button("重新开始当前合同", false, 512.0, 44.0)
 	retry_button.pressed.connect(func() -> void: restart_requested.emit())
 	box.add_child(retry_button)
 	var title_button := _button("返回标题界面", false, 512.0, 44.0)
@@ -270,8 +275,10 @@ func _build_help_panel() -> void:
 		["Q", "发射当前导弹（各自独立库存）"],
 		["C", "投放反制，使来袭导弹丢失制导"],
 		["F / G", "护盾电池 / 纳米机器人（数量有限）"],
+		["B", "牵引 220m 内掉落的商品 / 合同黑匣"],
+		["T", "切换导航基地（Kepler-7 / Helios）"],
 		["Tab", "切换最近的掠夺者目标"],
-		["E", "在开普勒-7 中继站靠港 / 结算"],
+		["E", "在任一基地 92m 内靠港：任务交付 / 基地服务"],
 		["H", "打开或关闭本简报"],
 		["Esc", "暂停 / 返回标题界面"],
 	]
@@ -284,7 +291,7 @@ func _build_help_panel() -> void:
 		description.custom_minimum_size = Vector2(580.0, 0.0)
 		grid.add_child(description)
 	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.18)))
-	var tip := _label("光标就是炮口汇聚点：把光标压到琥珀色提前量标记（变绿）再按右键。先看目标盾型，PULSE 只破盾，破盾后换高船体伤害的炮收尾。", 15, MUTED)
+	var tip := _label("光标就是炮口汇聚点：压到琥珀色提前量标记（变绿）再按右键；PULSE 只破盾，破盾后换高船体伤害的炮。靠港后：酒吧接合同、商品商买卖、装备商维修补给、船商换船。", 15, MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(736.0, 0.0)
 	box.add_child(tip)
@@ -317,6 +324,8 @@ func _refresh_visibility() -> void:
 		return
 	var state: String = game.state
 	var help_open: bool = game.help_open
+	if state == "title" and _title_start_button != null:
+		_title_start_button.text = "继续航程   [ ENTER ]" if bool(game.call("has_save")) else "启动引擎   [ ENTER ]"
 	_title_box.visible = state == "title" and not help_open
 	_pause_overlay.visible = state == "paused" and not help_open
 	_result_overlay.visible = (state == "victory" or state == "dead") and not help_open
@@ -333,19 +342,19 @@ func _refresh_visibility() -> void:
 func _fill_result(victory: bool) -> void:
 	var stats: Dictionary = game.call("get_result_stats")
 	if victory:
-		_result_kicker.text = "O F A   //   C O N T R A C T   C L O S E D"
-		_result_title.text = "合同完成"
+		_result_kicker.text = "C A R E E R   //   C O N T R A C T   C L O S E D"
+		_result_title.text = String(stats.get("mission_title", "合同完成")).to_upper()
 		_result_title.add_theme_color_override("font_color", Color("#ffd485"))
-		_result_subtitle.text = "开普勒-7 中继站已接收你的飞行日志。碎石带航道重新开放。"
-		_result_note.text = "结算金额包含清剿赏金、打捞核心与试航合同尾款。舰体已自动修复。"
-		_result_retry.text = "再次出击   [ R ]"
+		_result_subtitle.text = "签发基地已接收飞行日志，合同结清。奖励 %s CR；货舱保留，靠港后进入基地服务。" % _format_number(int(stats.get("mission_reward", 0)))
+		_result_note.text = "提示：进入基地后可在酒吧接新合同、商品商跑价差、装备商维修和买补给、船商换船。已装升级与信用点随生涯自动保存。"
+		_result_retry.text = "进入基地   [ R ]"
 	else:
-		_result_kicker.text = "O F A   //   T E L E M E T R Y   L O S T"
+		_result_kicker.text = "C A R E E R   //   T E L E M E T R Y   L O S T"
 		_result_title.text = "信号丢失"
 		_result_title.add_theme_color_override("font_color", RED)
-		_result_subtitle.text = "KESTREL-IX 的信标在碎石带内熄灭。中继站没有收到你的靠港信号。"
-		_result_note.text = "提示：先看目标盾型，用 1–4 换炮；脉冲破盾，再用高船体伤害的炮收尾。护盾离线时按 F 电池可立即上线，船体低按 G 纳米机器人。"
-		_result_retry.text = "重新出击   [ R ]"
+		_result_subtitle.text = "%s 的信标在碎石带内熄灭。船体、已装升级与信用点保留；货舱丢失，当前合同失败。" % String(CareerCatalog.ship_name(String(game.ship_id)))
+		_result_note.text = "你将在最近停靠的基地重新整备；船体与护盾会恢复，但消耗品/导弹不会免费补满。提示：先看盾型用 1–4 换炮，脉冲破盾。"
+		_result_retry.text = "在基地重新整备   [ R ]"
 	var accuracy: float = 0.0
 	if int(stats.get("shots_fired", 0)) > 0:
 		accuracy = float(stats.get("shots_hit", 0)) / float(stats.get("shots_fired", 1)) * 100.0

@@ -1,6 +1,8 @@
 # STARFALL 战斗系统对齐设计（Freelancer 2003）
 
-状态：v1.1，2026-12-18，已实现并验收（实测见 §5）。适用范围：`scripts/core/combat_catalog.gd`、`scripts/game.gd`、`scripts/ship/player_ship.gd`、`scripts/ship/raider_ship.gd`、`scripts/ui/hud.gd`、`scripts/ui/hud_view.gd` 及对应测试。
+状态：v1.1 战斗轮已实现并验收（实测见 §5）。v1.2.0 生涯轮没有改战斗规则或飞控；全量断言增至269项，intro 改为3机并加入基地/任务/存档等（见 [career-design.md](career-design.md) 与 README）。本页 143项/5机/35.1s 是 v1.1 战斗轮的验收记录。适用范围：`scripts/core/combat_catalog.gd`、`scripts/game.gd`、`scripts/ship/player_ship.gd`、`scripts/ship/raider_ship.gd`、`scripts/ui/hud.gd`、`scripts/ui/hud_view.gd` 及对应测试。
+
+> v1.2.0 补给口径变更：**靠港不再自动补满**。船体维修/护盾电池/纳米机器人/反制/三类导弹改为装备商付费购买；新航程、换船、买升级才按新容量回满。下文 §2.5/§2.6/§4.4/§5 中“靠港补满”的条目是 v1.1 历史断言，现以 [career-design.md](career-design.md) 为准。
 
 ## 0. 结论先行
 
@@ -214,7 +216,7 @@ static func missile_display(missile_id: StringName) -> String
 
 ### 5.3 视觉/交付
 
-- [x] Godot 4.7.2 `--import` 日志无错误；headless 全量测试 **143 项 0 失败**；60 fps process / 50 Hz 回归通过。
+- [x] Godot 4.7.2 `--import` 日志无错误；v1.1 战斗轮当时 headless 全量测试 **143 项 0 失败**（v1.2 生涯轮全量 **269 项 0 失败**）；60 fps process / 50 Hz 回归通过。
 - [x] 重拍 `title/help/flight/combat/pause/victory/dead`（实际抓图 1440×900）并实际看图：帮助页 14 行键位 + 两行提示不重叠；目标盾型/弱点/容量、当前炮与统计、三类弹库存/消耗品计数可读；死亡页“护盾离线 8.0s后重启”正常。
 - [x] 重导出 `build/STARFALL.exe`（109,438,352 bytes）；导出版 `--capture-mode=combat` 以 0 退出并产出 1440×900 截图，实际看过是新 HUD；README 已更新并指明未做的 P2。
 - [x] 提交 main（`7e66f96`）、打新 annotated tag `v1.1.0`（不移动 `checkpoint-2026-12-18-good-feel` 和 `v1.0.1`）、GitHub Release + `STARFALL.exe`（109,438,352 bytes，asset state `uploaded`）。

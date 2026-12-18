@@ -1,0 +1,583 @@
+class_name BaseMenu
+extends CanvasLayer
+## Programmatic base-services UI: Bar / Jobs, Commodity Trader,
+## Equipment Dealer, Ship Dealer and Launch Pad. All actions call Game's
+## career API; this layer only draws and gathers clicks.
+
+var game: Node
+var _root: Control
+var _panel: PanelContainer
+var _station_title: Label
+var _station_code: Label
+var _credit_label: Label
+var _cargo_label: Label
+var _ship_label: Label
+var _rep_label: Label
+var _content: VBoxContainer
+var _scroll: ScrollContainer
+var _status: Label
+var _tab_buttons: Dictionary = {}
+var _current_tab: String = "bar"
+var _status_ttl: float = 0.0
+var _font_ui: Font
+var _font_bold: Font
+var _font_mono: Font
+
+const AMBER := Color("#ffb454")
+const CYAN := Color("#73e9ff")
+const WHITE := Color("#edf7ff")
+const MUTED := Color("#91aabd")
+const GREEN := Color("#8af7c7")
+const RED := Color("#ff5b4c")
+const INK := Color("#07111d")
+const TABS: Array[Array] = [
+	["bar", "酒吧 / 任务", "B A R   //   J O B S"],
+	["trade", "商品交易", "C O M M O D I T Y   T R A D E R"],
+	["equipment", "装备商", "E Q U I P M E N T   D E A L E R"],
+	["ship", "船商", "S H I P   D E A L E R"],
+	["launch", "发射坪", "L A U N C H   P A D"],
+]
+
+
+func _ready() -> void:
+	layer = 20
+	visible = false
+	_font_ui = game.hud.view.font_ui
+	_font_bold = game.hud.view.font_bold
+	_font_mono = game.hud.view.font_mono
+	_build()
+
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	if _status_ttl > 0.0:
+		_status_ttl -= delta
+		_status.modulate.a = clampf(_status_ttl / 0.5, 0.0, 1.0)
+
+
+func _box(bg: Color, border: Color, width: int = 1, pad: int = 10) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(width)
+	style.content_margin_left = pad
+	style.content_margin_right = pad
+	style.content_margin_top = maxi(4, pad - 3)
+	style.content_margin_bottom = maxi(4, pad - 3)
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	return style
+
+
+func _button(text: String, primary: bool = false, min_width: float = 118.0, height: float = 36.0, font_size: int = 15) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(min_width, height)
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_override("font", _font_bold)
+	button.add_theme_font_size_override("font_size", font_size)
+	if primary:
+		button.add_theme_stylebox_override("normal", _box(Color("#ffb454"), Color("#ffd58a"), 1, 9))
+		button.add_theme_stylebox_override("hover", _box(Color("#ffd080"), Color("#fff2cf"), 1, 9))
+		button.add_theme_color_override("font_color", INK)
+		button.add_theme_color_override("font_hover_color", INK)
+	else:
+		button.add_theme_stylebox_override("normal", _box(Color(0.035, 0.078, 0.118, 0.86), Color(0.35, 0.7, 0.86, 0.36), 1, 9))
+		button.add_theme_stylebox_override("hover", _box(Color(0.055, 0.14, 0.21, 0.96), AMBER, 1, 9))
+		button.add_theme_stylebox_override("disabled", _box(Color(0.025, 0.05, 0.08, 0.5), Color(0.25, 0.38, 0.48, 0.2), 1, 9))
+		button.add_theme_color_override("font_color", Color("#d6e9f7"))
+		button.add_theme_color_override("font_hover_color", WHITE)
+		button.add_theme_color_override("font_disabled_color", Color("#516675"))
+	button.pressed.connect(func() -> void:
+		if game != null and game.audio != null:
+			game.audio.play("ui", 0.9, -8.0)
+	)
+	return button
+
+
+func _label(text: String, font_size: int, color: Color, bold: bool = false, mono: bool = false) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_override("font", _font_mono if mono else (_font_bold if bold else _font_ui))
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return label
+
+
+func _rule(color: Color) -> ColorRect:
+	var rule := ColorRect.new()
+	rule.color = color
+	rule.custom_minimum_size = Vector2(0, 1)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return rule
+
+
+func _build() -> void:
+	_root = Control.new()
+	_root.name = "BaseRoot"
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_root)
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.004, 0.012, 0.026, 0.94)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	_root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_panel = PanelContainer.new()
+	_panel.custom_minimum_size = Vector2(1300.0, 780.0)
+	var panel_style := _box(Color(0.012, 0.03, 0.056, 0.985), Color(0.0, 0.0, 0.0, 0.0), 0, 0)
+	panel_style.border_color = Color(AMBER, 0.72)
+	panel_style.set_border_width_all(1)
+	panel_style.border_width_top = 3
+	panel_style.corner_radius_top_left = 3
+	panel_style.corner_radius_top_right = 3
+	panel_style.corner_radius_bottom_left = 3
+	panel_style.corner_radius_bottom_right = 3
+	_panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(_panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 30)
+	margin.add_theme_constant_override("margin_right", 30)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 22)
+	_panel.add_child(margin)
+	var main := VBoxContainer.new()
+	main.add_theme_constant_override("separation", 10)
+	margin.add_child(main)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 18)
+	main.add_child(header)
+	var title_box := VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.add_theme_constant_override("separation", 2)
+	header.add_child(title_box)
+	_station_code = _label("", 12, CYAN, false, true)
+	title_box.add_child(_station_code)
+	_station_title = _label("", 32, WHITE, true)
+	title_box.add_child(_station_title)
+	var summary := VBoxContainer.new()
+	summary.custom_minimum_size = Vector2(360.0, 0.0)
+	summary.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	summary.add_theme_constant_override("separation", 3)
+	header.add_child(summary)
+	_credit_label = _label("", 20, AMBER, true, true)
+	summary.add_child(_credit_label)
+	_cargo_label = _label("", 14, WHITE, false, true)
+	summary.add_child(_cargo_label)
+	_ship_label = _label("", 14, WHITE, false, false)
+	summary.add_child(_ship_label)
+	_rep_label = _label("", 12, MUTED, false, true)
+	main.add_child(_rep_label)
+	main.add_child(_rule(Color(0.35, 0.7, 0.86, 0.3)))
+
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 22)
+	main.add_child(body)
+	var nav := VBoxContainer.new()
+	nav.custom_minimum_size = Vector2(190.0, 0.0)
+	nav.add_theme_constant_override("separation", 9)
+	body.add_child(nav)
+	for tab: Array in TABS:
+		var button := _button(String(tab[1]), false, 186.0, 46.0, 17)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.pressed.connect(_set_tab.bind(String(tab[0])))
+		nav.add_child(button)
+		_tab_buttons[String(tab[0])] = button
+	var filler := Control.new()
+	filler.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	nav.add_child(filler)
+	var pad_note := _label("鼠标操作基地服务\nESC：离港", 12, MUTED, false, true)
+	nav.add_child(pad_note)
+
+	_scroll = ScrollContainer.new()
+	_scroll.custom_minimum_size = Vector2(980.0, 0.0)
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(_scroll)
+	_content = VBoxContainer.new()
+	_content.custom_minimum_size = Vector2(980.0, 0.0)
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.add_theme_constant_override("separation", 8)
+	_scroll.add_child(_content)
+
+	main.add_child(_rule(Color(0.35, 0.7, 0.86, 0.25)))
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 16)
+	main.add_child(footer)
+	_status = _label("", 14, Color("#cbdae7"))
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	footer.add_child(_status)
+	var leave := _button("离港 / 启动引擎  [ESC]", true, 280.0, 44.0, 17)
+	leave.pressed.connect(func() -> void: game.call("leave_base"))
+	footer.add_child(leave)
+
+
+func open(station_id: String, tab: String = "bar") -> void:
+	visible = true
+	_current_tab = tab
+	_status.text = ""
+	_status_ttl = 0.0
+	refresh()
+
+
+func close() -> void:
+	visible = false
+
+
+func _set_tab(tab: String) -> void:
+	_current_tab = tab
+	_status.text = ""
+	_status_ttl = 0.0
+	refresh()
+
+
+func _say(text: String, color: Color = Color("#cbdae7")) -> void:
+	_status.text = text
+	_status.add_theme_color_override("font_color", color)
+	_status.modulate.a = 1.0
+	_status_ttl = 5.5
+
+
+func refresh() -> void:
+	if not visible or game == null:
+		return
+	var sid: String = String(game.docked_station_id)
+	_station_title.text = CareerCatalog.station_title(sid)
+	_station_code.text = "%s  //  BASE SERVICES" % CareerCatalog.station_code(sid)
+	_credit_label.text = "CREDITS  %s CR" % _format_number(int(game.credits))
+	_cargo_label.text = "货舱  %d / %d" % [int(game.call("cargo_used")), int(game.call("cargo_capacity"))]
+	_ship_label.text = "%s  ·  %s" % [CareerCatalog.ship_name(String(game.ship_id)), String(CareerCatalog.ship(String(game.ship_id)).get("role", ""))]
+	var parts: Array[String] = []
+	for faction: String in CareerCatalog.FACTION_ORDER:
+		var value: float = float((game.reputation as Dictionary).get(faction, 0.0))
+		parts.append("%s %s (%+.2f)" % [String(CareerCatalog.FACTIONS[faction]["short"]), CareerCatalog.reputation_label(value), value])
+	_rep_label.text = "声望  " + "   ·   ".join(PackedStringArray(parts))
+	for tab: Array in TABS:
+		var button: Button = _tab_buttons[String(tab[0])]
+		button.text = ("▸ " if String(tab[0]) == _current_tab else "   ") + String(tab[1])
+		button.add_theme_color_override("font_color", AMBER if String(tab[0]) == _current_tab else Color("#d6e9f7"))
+	for child: Node in _content.get_children():
+		_content.remove_child(child)
+		child.queue_free()
+	match _current_tab:
+		"trade":
+			_render_trade(sid)
+		"equipment":
+			_render_equipment(sid)
+		"ship":
+			_render_ships(sid)
+		"launch":
+			_render_launch(sid)
+		_:
+			_render_bar(sid)
+
+
+func _format_number(value: int) -> String:
+	var raw: String = str(maxi(0, value))
+	var output: String = ""
+	while raw.length() > 3:
+		output = "," + raw.substr(raw.length() - 3) + output
+		raw = raw.substr(0, raw.length() - 3)
+	return raw + output
+
+
+func _section(title: String, subtitle: String = "") -> void:
+	_content.add_child(_label(title, 24, AMBER, true))
+	if not subtitle.is_empty():
+		_content.add_child(_label(subtitle, 14, MUTED, false, true))
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.22)))
+
+
+func _row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	return row
+
+
+# ---------------------------------------------------------------------------
+# Bar / jobs / reputation
+# ---------------------------------------------------------------------------
+
+
+func _render_bar(sid: String) -> void:
+	_section("酒吧与任务板", "JOB BOARD  //  完成签发基地的合同可获得信用点与声望")
+	if not (game.active_mission as Dictionary).is_empty():
+		var mission: Dictionary = game.active_mission
+		_content.add_child(_label("当前合同  //  %s" % String(mission.get("title", "")), 20, CYAN, true))
+		_content.add_child(_label(String(mission.get("brief", "")), 15, Color("#d6e5ef")))
+		_content.add_child(_label("目标：%s    奖励 %s CR" % [String(game.call("get_mission_objective_text")), _format_number(int(mission.get("reward", 0)))], 15, AMBER, false, true))
+		_content.add_child(_label("合同进行中：离港会从碎石带入口重新开始该合同，未完成进度重置；中途可在本基地交易/整备。", 13, MUTED))
+		var abandon := _button("放弃当前合同（签发方声望 −0.06）", false, 360.0, 38.0, 15)
+		abandon.pressed.connect(_on_abandon)
+		_content.add_child(abandon)
+	else:
+		var issuer: String = String(CareerCatalog.STATIONS.get(sid, {}).get("issuer", "ofa"))
+		var offers: Array = game.call("get_offers_for_station", sid)
+		if offers.is_empty():
+			_content.add_child(_label("任务板关闭：%s 拒绝与你合作。声望低于 %.2f；可以在下面打点关系。" % [String(CareerCatalog.FACTIONS[issuer]["name"]), CareerCatalog.MIN_JOB_REPUTATION], 16, RED))
+		else:
+			for offer: Dictionary in offers:
+				_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+				var head := _row()
+				var title := _label("%s  ·  %s" % [String(offer.get("title", "合同")), CareerCatalog.mission_type_label(String(offer.get("type", "clear")))], 19, WHITE, true)
+				title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				head.add_child(title)
+				head.add_child(_label("%s CR  ·  声望 +%.2f" % [_format_number(int(offer.get("reward", 0))), float(offer.get("rep_reward", 0.0))], 16, AMBER, false, true))
+				_content.add_child(head)
+				_content.add_child(_label(String(offer.get("brief", "")), 15, Color("#bfd3e2")))
+				_content.add_child(_label("敌机槽位 %s  ·  目标 %s  ·  %s" % [str(offer.get("slots", [])), str(offer.get("target_slot", -1)), CareerCatalog.mission_target_text(offer)], 13, MUTED, false, true))
+				var take := _button("接受并出击", true, 190.0, 38.0, 16)
+				take.pressed.connect(_on_accept.bind(offer))
+				_content.add_child(take)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	var bribe_row := _row()
+	var bribe_text := _label("打点关系 / BRIBE   ·   让签发基地声望 +%.2f（花费 %s CR）" % [CareerCatalog.BRIBE_REPUTATION, _format_number(CareerCatalog.BRIBE_COST)], 14, Color("#bfd3e2"))
+	bribe_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bribe_row.add_child(bribe_text)
+	var bribe_button := _button("打点关系", false, 140.0, 36.0, 15)
+	bribe_button.pressed.connect(_on_bribe)
+	bribe_row.add_child(bribe_button)
+	_content.add_child(bribe_row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("酒吧传闻  //  “外环矿工缺水、药品和奢侈品；回工业区时带些舰船零件更赚钱。”", 13, MUTED))
+	_content.add_child(_label("酒吧传闻  //  “装备商永远收维修费，别把护盾电池当零钱用。”", 13, MUTED))
+
+
+func _on_accept(offer: Dictionary) -> void:
+	if not bool(game.call("accept_mission", offer)):
+		_say("无法接受合同：当前已有任务或不在基地。", AMBER)
+		return
+
+
+func _on_abandon() -> void:
+	if bool(game.call("abandon_active_mission")):
+		_say("合同已放弃，签发方声望 −0.06。", AMBER)
+		refresh()
+	else:
+		_say("没有可放弃的合同。", AMBER)
+
+
+func _on_bribe() -> void:
+	if bool(game.call("base_bribe")):
+		_say("关系已打点：签发基地声望 +%.2f，−%d CR。" % [CareerCatalog.BRIBE_REPUTATION, CareerCatalog.BRIBE_COST], GREEN)
+	else:
+		_say("打点关系失败：信用点不足，或你已经在基地。", AMBER)
+	refresh()
+
+
+# ---------------------------------------------------------------------------
+# Commodity trader
+# ---------------------------------------------------------------------------
+
+
+func _render_trade(sid: String) -> void:
+	_section("商品交易", "COMMODITY TRADER  //  低买高卖，每件占 1 货舱；价格对两个基地是静态的")
+	var header := _row()
+	for text_width: Array in [["商品", 240.0], ["买入 / 卖出", 190.0], ["持有", 70.0]]:
+		var h := _label(String(text_width[0]), 12, MUTED, false, true)
+		h.custom_minimum_size = Vector2(float(text_width[1]), 0.0)
+		header.add_child(h)
+	_content.add_child(header)
+	for item_id: String in CareerCatalog.COMMODITY_ORDER:
+		var spec: Dictionary = CareerCatalog.COMMODITIES[item_id]
+		var row := _row()
+		var name_box := VBoxContainer.new()
+		name_box.custom_minimum_size = Vector2(240.0, 0.0)
+		name_box.add_child(_label("%s  ·  %s" % [String(spec["name"]), String(spec["code"])], 15, WHITE, true))
+		name_box.add_child(_label(String(spec["description"]), 12, MUTED))
+		row.add_child(name_box)
+		var price: Array = CareerCatalog.market_price(sid, item_id)
+		var price_label := _label("买 %d  /  卖 %d" % [int(price[0]), int(price[1])], 15, AMBER, false, true)
+		price_label.custom_minimum_size = Vector2(190.0, 0.0)
+		price_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(price_label)
+		var held := _label("×%d" % int((game.cargo as Dictionary).get(item_id, 0)), 16, WHITE, true, true)
+		held.custom_minimum_size = Vector2(52.0, 0.0)
+		held.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(held)
+		for action: Array in [["买 1", "buy", 1], ["买 5", "buy", 5], ["卖 1", "sell", 1], ["卖 5", "sell", 5]]:
+			var btn := _button(String(action[0]), String(action[1]) == "buy" and int(action[2]) == 1, 68.0, 32.0, 13)
+			btn.pressed.connect(_on_trade.bind(item_id, String(action[1]), int(action[2])))
+			row.add_child(btn)
+		_content.add_child(row)
+
+
+func _on_trade(item_id: String, mode: String, qty: int) -> void:
+	var ok: bool = false
+	if mode == "buy":
+		ok = bool(game.call("base_buy_commodity", item_id, qty))
+		if ok:
+			_say("已买入 %s ×%d。" % [CareerCatalog.commodity_name(item_id), qty], GREEN)
+		else:
+			_say("买入失败：信用点不足，或货舱不够。", AMBER)
+	else:
+		ok = bool(game.call("base_sell_commodity", item_id, qty))
+		if ok:
+			_say("已卖出 %s ×%d。" % [CareerCatalog.commodity_name(item_id), qty], GREEN)
+		else:
+			_say("卖出失败：没有持有这么多 %s。" % CareerCatalog.commodity_name(item_id), AMBER)
+	refresh()
+
+
+# ---------------------------------------------------------------------------
+# Equipment dealer
+# ---------------------------------------------------------------------------
+
+
+func _render_equipment(_sid: String) -> void:
+	_section("装备商与整备", "EQUIPMENT DEALER  //  付费维修、补给、一次性升级；靠港不自动补满")
+	var repair_row := _row()
+	var repair_cost: int = int(game.call("repair_cost"))
+	var repair_text := "船体维修  ·  当前 %.0f / %.0f" % [float(game.player.hull), float(game.player.max_hull)]
+	if repair_cost <= 0:
+		repair_text += "  ·  船体完好"
+	else:
+		repair_text += "  ·  %s CR" % _format_number(repair_cost)
+	var repair_label := _label(repair_text, 15, WHITE, true)
+	repair_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	repair_row.add_child(repair_label)
+	var repair_btn := _button("维修船体", false, 130.0, 36.0, 15)
+	repair_btn.disabled = repair_cost <= 0
+	repair_btn.pressed.connect(_on_repair)
+	repair_row.add_child(repair_btn)
+	_content.add_child(repair_row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("补给与弹药  //  SUPPLIES", 17, CYAN, true))
+	for supply_id: String in CareerCatalog.SUPPLY_ORDER:
+		var spec: Dictionary = CareerCatalog.SUPPLIES[supply_id]
+		var row := _row()
+		var text_box := VBoxContainer.new()
+		text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_box.add_child(_label("%s  ·  %s CR" % [String(spec["name"]), _format_number(int(spec["price"]))], 15, WHITE, true))
+		text_box.add_child(_label(String(spec["description"]), 12, MUTED))
+		row.add_child(text_box)
+		var held_count: int = _supply_held(supply_id)
+		row.add_child(_label("%d / %d" % [held_count, int(spec["max"])], 15, GREEN if held_count < int(spec["max"]) else AMBER, false, true))
+		var btn := _button("购买", false, 96.0, 34.0, 14)
+		btn.pressed.connect(_on_supply.bind(supply_id))
+		row.add_child(btn)
+		_content.add_child(row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("系统升级  //  REFIT", 17, CYAN, true))
+	for upgrade_id: String in CareerCatalog.UPGRADE_ORDER:
+		var spec: Dictionary = CareerCatalog.UPGRADES[upgrade_id]
+		var owned: bool = bool((game.upgrades as Dictionary).get(upgrade_id, false))
+		var row := _row()
+		var text_box := VBoxContainer.new()
+		text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_box.add_child(_label("%s  ·  %s CR" % [String(spec["name"]), _format_number(int(spec["price"]))], 15, WHITE if not owned else GREEN, true))
+		var desc: String = String(spec["description"])
+		var required: String = String(spec.get("requires", ""))
+		if not required.is_empty():
+			desc += "  ·  需先装 %s" % String(CareerCatalog.UPGRADES[required]["name"])
+		text_box.add_child(_label(desc, 12, MUTED))
+		row.add_child(text_box)
+		var btn := _button("已安装" if owned else "安装", false, 96.0, 34.0, 14)
+		btn.disabled = owned
+		btn.pressed.connect(_on_upgrade.bind(upgrade_id))
+		row.add_child(btn)
+		_content.add_child(row)
+
+
+func _supply_held(supply_id: String) -> int:
+	var spec: Dictionary = CareerCatalog.SUPPLIES[supply_id]
+	if String(spec["kind"]) == "consumable":
+		return int(game.player.shield_batteries if supply_id == "shield_battery" else game.player.nanobots)
+	if String(spec["kind"]) == "countermeasure":
+		return int(game.countermeasures)
+	return int((game.missile_stock as Dictionary).get(StringName(supply_id), 0))
+
+
+func _on_repair() -> void:
+	if bool(game.call("base_repair_hull")):
+		_say("船体已修复。", GREEN)
+	else:
+		_say("无需维修，或信用点不足。", AMBER)
+	refresh()
+
+
+func _on_supply(supply_id: String) -> void:
+	if bool(game.call("base_buy_supply", supply_id)):
+		_say("已购买 %s。" % String(CareerCatalog.SUPPLIES[supply_id]["name"]), GREEN)
+	else:
+		_say("购买失败：已达上限，或信用点不足。", AMBER)
+	refresh()
+
+
+func _on_upgrade(upgrade_id: String) -> void:
+	if bool(game.call("base_buy_upgrade", upgrade_id)):
+		_say("已安装 %s，容量已按新配置回满。" % String(CareerCatalog.UPGRADES[upgrade_id]["name"]), GREEN)
+	else:
+		_say("安装失败：已安装、缺少前置、信用点不足或不在基地。", AMBER)
+	refresh()
+
+
+# ---------------------------------------------------------------------------
+# Ship dealer
+# ---------------------------------------------------------------------------
+
+
+func _render_ships(_sid: String) -> void:
+	_section("船商", "SHIP DEALER  //  旧船折价换购；本切片三艘共用已验收飞控平台，差异在本表容量与货舱")
+	for ship_key: String in CareerCatalog.SHIP_ORDER:
+		var spec: Dictionary = CareerCatalog.SHIPS[ship_key]
+		var is_current: bool = ship_key == String(game.ship_id)
+		var row := _row()
+		var text_box := VBoxContainer.new()
+		text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_box.add_child(_label("%s  ·  %s%s" % [String(spec["name"]), String(spec["role"]), "   [当前座驾]" if is_current else ""], 17, GREEN if is_current else WHITE, true))
+		text_box.add_child(_label("船体 %.0f  ·  引力盾 %.0f  ·  电容 %.0f  ·  盾回充 +%.1f/s  ·  电回充 +%.1f/s  ·  货舱 %d" % [float(spec["hull"]), float(spec["shield"]), float(spec["power"]), float(spec["shield_regen"]), float(spec["power_regen"]), int(spec["cargo"])], 13, Color("#c6d8e6"), false, true))
+		if is_current:
+			text_box.add_child(_label("旧船折价 %s CR  ·  当前已驾驶" % _format_number(int(spec["trade_in"])), 12, MUTED, false, true))
+		else:
+			var net_cost: int = int(spec["price"]) - int(CareerCatalog.ship(String(game.ship_id))["trade_in"])
+			var net_text: String = "换购价 %s CR" % _format_number(net_cost) if net_cost >= 0 else "旧船折价超出，返还 %s CR" % _format_number(-net_cost)
+			text_box.add_child(_label("新船 %s CR  −  旧船折价 %s CR  =  %s" % [_format_number(int(spec["price"])), _format_number(int(CareerCatalog.ship(String(game.ship_id))["trade_in"])), net_text], 12, MUTED, false, true))
+		row.add_child(text_box)
+		var btn := _button("当前座驾" if is_current else "换购", true if not is_current else false, 132.0, 38.0, 15)
+		btn.disabled = is_current
+		btn.pressed.connect(_on_buy_ship.bind(ship_key))
+		row.add_child(btn)
+		_content.add_child(row)
+		_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("说明：不改变质量、惯量、推力、阻尼或镜头；战斗规则与 combat v1.1.0 一致。", 13, MUTED))
+
+
+func _on_buy_ship(ship_key: String) -> void:
+	if bool(game.call("base_buy_ship", ship_key)):
+		_say("已换装 %s，船体/护盾/电容已满。" % CareerCatalog.ship_name(ship_key), GREEN)
+	else:
+		_say("换购失败：这正是当前座驾，或信用点不足。", AMBER)
+	refresh()
+
+
+# ---------------------------------------------------------------------------
+# Launch pad summary
+# ---------------------------------------------------------------------------
+
+
+func _render_launch(sid: String) -> void:
+	_section("发射坪", "LAUNCH PAD  //  %s" % CareerCatalog.station_title(sid))
+	_content.add_child(_label("座驾：%s" % CareerCatalog.ship_name(String(game.ship_id)), 18, WHITE, true))
+	_content.add_child(_label("船体 %.0f / %.0f  ·  护盾 %.0f / %.0f  ·  武器电容 %.0f / %.0f" % [float(game.player.hull), float(game.player.max_hull), float(game.player.shield), float(game.player.max_shield), float(game.player.weapon_energy), float(game.player.max_weapon_energy)], 15, Color("#cbdae7"), false, true))
+	_content.add_child(_label("护盾电池 ×%d  ·  纳米机器人 ×%d  ·  反制 ×%d" % [int(game.player.shield_batteries), int(game.player.nanobots), int(game.countermeasures)], 15, MUTED))
+	if (game.active_mission as Dictionary).is_empty():
+		_content.add_child(_label("当前没有合同：离港进入自由航行。在另一基地的酒吧或本基地酒吧接取合同后再出击。", 15, Color("#cbdae7")))
+	else:
+		_content.add_child(_label("当前合同：%s\n%s" % [String((game.active_mission as Dictionary).get("title", "")), String(game.call("get_mission_objective_text"))], 15, AMBER))
+	_content.add_child(_label("离港会从碎石带入口起飞，初始油门为 0；若持有未完成合同，离港后该合同从进度 0 重开。", 13, MUTED))
+	var big_leave := _button("离港 / 启动引擎", true, 300.0, 48.0, 18)
+	big_leave.pressed.connect(func() -> void: game.call("leave_base"))
+	_content.add_child(big_leave)
