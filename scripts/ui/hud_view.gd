@@ -127,7 +127,7 @@ func _draw_title_backdrop() -> void:
 	_text(card_rect.position + Vector2(14, 119), "∞", 25, CYAN, font_display)
 	_text(card_rect.position + Vector2(55, 119), "自由航向", 15, MUTED, font_ui)
 
-	_text(Vector2(94, h - 38), "GODOT 4.6  //  PORTABLE FLIGHT PROTOTYPE  //  BUILD 1.0", 12, Color(CYAN_SOFT, 0.8), font_mono)
+	_text(Vector2(94, h - 38), "GODOT 4.7.2  //  PORTABLE FLIGHT PROTOTYPE  //  BUILD 1.0", 12, Color(CYAN_SOFT, 0.8), font_mono)
 	# Crosshair registration marks in the open space between title and card.
 	var rcx: float = w - 308.0
 	var rcy: float = 88.0

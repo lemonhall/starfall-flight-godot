@@ -1,6 +1,6 @@
 # STARFALL // 星陨航线
 
-把 Brian Hernandez 的 Unity 项目 [FreelancerFlightExample](https://github.com/brihernandez/FreelancerFlightExample) 的“鼠标指路、飞控追点、相对镜头压坡度”飞行方式移植到 **Godot 4.6**，并围绕它做成了一段能完整游玩的自由枪骑兵式试航。
+把 Brian Hernandez 的 Unity 项目 [FreelancerFlightExample](https://github.com/brihernandez/FreelancerFlightExample) 的“鼠标指路、飞控追点、相对镜头压坡度”飞行方式移植到 **Godot 4.7.2**，并围绕它做成了一段能完整游玩的自由枪骑兵式试航。
 
 不是把 Unity 的飞船与场景一比一搬过来：上游仓库本身只有飞行控制示例（没有战斗和目标）。这里保留了核心控制律和镜头关系，重新制作了程序化机模、星空、小行星、空间站、音效与一段清剿 → 打捞 → 靠港结算的闭环。
 
@@ -15,7 +15,9 @@ cd E:\development\freelancer-flight-godot
 .\run_game.ps1
 ```
 
-也可以用 Godot 4.6 打开 [project.godot](project.godot)，按 `F5`。脚本默认使用本机的 `E:\Godot_v4.6-stable_win64.exe\Godot_v4.6-stable_win64_console.exe`；换机器时设置 `GODOT_BIN`，或执行 `.\run_game.ps1 -Godot "D:\Godot\godot.exe"`。
+也可以用 Godot 4.7.2 打开 [project.godot](project.godot)，按 `F5`。脚本默认使用本机的 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；换机器时设置 `GODOT_BIN`，或执行 `.\run_game.ps1 -Godot "D:\Godot\godot.exe"`。
+
+已经用 Godot 4.7.2 自带的 Windows 模板导出并实际启动验证了 [STARFALL.exe](build/STARFALL.exe)（约 110 MB，内嵌 PCK，直接双击即可）。想从源码启动则用上面的 `run_game.ps1`。
 
 ## 怎么玩
 
@@ -56,11 +58,12 @@ cd E:\development\freelancer-flight-godot
 .\run_tests.ps1
 ```
 
+- 脚本使用 [tools/run_godot.ps1](tools/run_godot.ps1)（从 `godot-procedural-arpg` SKILL 的超时安全启动器搬来）：console exe、日志写文件、超时杀进程树，避免 Godot 卡死把外层也拖住。日志在 `tests/logs/`，不入库。
 - `tests/run_tests.gd`：飞行控制律、提前量、雷达坐标、RigidBody 移动、真实炮口弹道、AI 火力、导弹、敌人击毁、掉落、靠港与维修、暂停/帮助、失败与重开。
 - `tests/playthrough.gd`：无头自动驾驶，用真实控制和武器清掉 5 架敌机，再飞回中继站靠港。最终 `state=victory, kills=5/5`。
-- `screenshots/title.png` 等来自 Godot 实际 Forward+ 渲染（1440×900，RTX 2070）。
+- `screenshots/title.png` 等七张图来自 **Godot 4.7.2** 实际 Forward+ 渲染（1440×900，RTX 2070），已逐张看过中文排版、HUD 和战斗特效；导出的 exe 也跑过 `--capture-mode=title` 并生成截图。
 
-本机 Godot 4.6 的 Windows 导出模板一启动就崩，即使导出最小空工程也是同样退出码；因此仓库没有冒充可用的 `.exe`。源工程用上面的 Godot 可执行文件运行和测试都正常；换一台导出模板正常的机器可用 Godot 的 Windows Desktop 预设重新导出。
+三件套复查：4.7.2 `--import` 日志无错误；49 项断言全过；自动通关 `victory, 5/5, 14.6s`；截图实际检查。重导出命令：`.\tools\run_godot.ps1 -Headless -GodotArgs '--export-release Windows E:/development/freelancer-flight-godot/build/STARFALL.exe' -TimeoutSec 180 -LogPath build/export.log`。
 
 ## 范围
 

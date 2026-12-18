@@ -1,6 +1,6 @@
 # 移植笔记
 
-上游：`brihernandez/FreelancerFlightExample`，commit `29431d6`（2026-12-18 拉取），MIT，Unity 2017.3.1f1。目标：Godot 4.6，Forward+。
+上游：`brihernandez/FreelancerFlightExample`，commit `29431d6`（2026-12-18 拉取），MIT，Unity 2017.3.1f1。目标：Godot 4.7.2，Forward+。
 
 ## 对照表
 
@@ -70,7 +70,10 @@ Godot 不使用 Unity 5.x 的 `AddRelativeForce(... ForceMode.Force)` 线性阻�
 ## 验证与已知边界
 
 - `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。当前结果：单元 + 场景 49 项全过；自动通关 `victory`，5/5 击毁，约 15 秒航时。
+- `run_tests.ps1` 现在走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
 - 仅支持键鼠；未做手柄映射。中文依赖系统字体回退，非 Windows 平台如缺字体需要换成自己的字体资源。
 - 上游许可证的 “not sold on Unity Asset Store” 条款已保留在 `THIRD_PARTY_NOTICES.md`。本项目未打包任何上游二进制资产。
-- Godot 4.6 的 Windows 导出模板在本机启动即崩（最小空工程导出同样 `0xC0000005`），与游戏脚本无关，故未交付 exe。源工程用 Godot 4.6 运行与截图验证通过。
+- 最终使用 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；它的 `editor_data\export_templates\4.7.2.stable` 自带 Windows 模板。`build/STARFALL.exe` 用这个 console exe 导出，实际启动后以 0 退出并产出 `--capture-mode=title` 截图；没有再把 4.6 模板的产物当作交付物。
+- 导出 exe 在重定向 stdio 跑自动截图时仍会打几条 `user://logs` / 根证书读取告警（无视觉或玩法影响，退出码 0、截图成功），通过资源管理器双击没有控制台窗口。源工程和自动测试没有这些告警。
+- 流程教训来自 `godot-procedural-arpg` SKILL：别用没有超时的直连管道；引擎参数和游戏参数必须分清 `--` 边界；每次改动补“import/解析日志干净 + 全量自动测试 + 截图实际看”三套证据，并先确认目标 Godot 版本。

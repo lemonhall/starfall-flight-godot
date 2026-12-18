@@ -4,9 +4,12 @@
 
 # Local run logs and QA captures
 *.log
+*.log.err
+err.log
 screenshots/exported*
 screenshots/*.tmp
 screenshots/*.import
+tests/logs/
 
 # Exported builds and local Godot export output
 build/
