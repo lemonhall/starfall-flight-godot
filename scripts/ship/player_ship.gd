@@ -13,8 +13,8 @@ const MAX_WEAPON_ENERGY: float = 100.0
 const COLLISION_RADIUS: float = 5.2
 
 const BOOST_MULTIPLIER: float = 1.9
-const SHIELD_REGEN_DELAY: float = 4.5
-const SHIELD_REGEN_RATE: float = 8.0
+const SHIELD_REGEN_RATE: float = 3.2
+const SHIELD_REBOOT_DELAY: float = 8.0
 
 var flight: FlightModel = FlightModel.new()
 var camera: Camera3D
@@ -29,6 +29,12 @@ var afterburning: bool = false
 var alive: bool = true
 var controls_enabled: bool = false
 var collision_radius: float = COLLISION_RADIUS
+var selected_weapon: StringName = CombatCatalog.PHOTON
+var shield_type: StringName = CombatCatalog.GRAVITON
+var shield_online: bool = true
+var shield_reboot_remaining: float = 0.0
+var shield_batteries: int = CombatCatalog.MAX_SHIELD_BATTERIES
+var nanobots: int = CombatCatalog.MAX_NANOBOTS
 var velocity: Vector3:
 	get:
 		return linear_velocity
@@ -96,9 +102,14 @@ func _physics_process(delta: float) -> void:
 	_clock += delta
 	_update_airframe_vibration()
 	_since_damage += delta
-	weapon_energy = minf(MAX_WEAPON_ENERGY, weapon_energy + 18.0 * delta)
-	if _since_damage > SHIELD_REGEN_DELAY and shield < MAX_SHIELD:
+	weapon_energy = minf(MAX_WEAPON_ENERGY, weapon_energy + CombatCatalog.POWER_REGEN * delta)
+	if shield_online and shield < MAX_SHIELD:
 		shield = minf(MAX_SHIELD, shield + SHIELD_REGEN_RATE * delta)
+	elif not shield_online:
+		shield_reboot_remaining = maxf(0.0, shield_reboot_remaining - delta)
+		if shield_reboot_remaining <= 0.0:
+			shield_online = true
+			shield = 0.0
 	if not controls_enabled:
 		afterburning = false
 		_update_engine_visuals(delta, 0.0)
@@ -261,6 +272,12 @@ func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.0) -> v
 	shield = MAX_SHIELD
 	boost = MAX_BOOST
 	weapon_energy = MAX_WEAPON_ENERGY
+	selected_weapon = CombatCatalog.PHOTON
+	shield_type = CombatCatalog.GRAVITON
+	shield_online = true
+	shield_reboot_remaining = 0.0
+	shield_batteries = CombatCatalog.MAX_SHIELD_BATTERIES
+	nanobots = CombatCatalog.MAX_NANOBOTS
 	afterburning = false
 	_boost_held = false
 	alive = true
@@ -293,14 +310,104 @@ func consume_weapon_energy(cost: float) -> bool:
 	return true
 
 
+func active_weapon() -> Dictionary:
+	return CombatCatalog.WEAPONS[selected_weapon]
+
+
+func select_weapon(slot_or_id: Variant) -> bool:
+	var next_id: StringName = selected_weapon
+	if slot_or_id is int:
+		var index: int = int(slot_or_id)
+		if index < 0 or index >= CombatCatalog.WEAPON_ORDER.size():
+			return false
+		next_id = CombatCatalog.WEAPON_ORDER[index]
+	elif slot_or_id is StringName or slot_or_id is String:
+		next_id = StringName(slot_or_id)
+		if not CombatCatalog.WEAPONS.has(next_id):
+			return false
+	else:
+		return false
+	selected_weapon = next_id
+	return true
+
+
+func use_shield_battery() -> bool:
+	if not alive or shield_batteries <= 0:
+		return false
+	if shield_online and shield >= MAX_SHIELD - 0.001:
+		return false
+	shield_batteries -= 1
+	shield = minf(MAX_SHIELD, shield + CombatCatalog.SHIELD_BATTERY_RESTORE)
+	shield_online = true
+	shield_reboot_remaining = 0.0
+	return true
+
+
+func use_nanobot() -> bool:
+	if not alive or nanobots <= 0 or hull >= MAX_HULL - 0.001:
+		return false
+	nanobots -= 1
+	hull = minf(MAX_HULL, hull + CombatCatalog.NANOBOT_RESTORE)
+	return true
+
+
+func _enter_shield_offline() -> void:
+	shield = 0.0
+	shield_online = false
+	shield_reboot_remaining = SHIELD_REBOOT_DELAY
+
+
+## Typed weapon/missile hit. While the shield is online, only shield damage
+## applies, modified by the target shield family; hull damage waits for a
+## later hit after the shield is down. Returns what actually landed.
+func apply_hit(
+		hull_damage: float,
+		shield_damage: float,
+		weapon_family: StringName,
+		_source_position: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	var outcome: Dictionary = {
+		"shield_damage": 0.0,
+		"hull_damage": 0.0,
+		"shield_broken": false,
+		"killed": false,
+	}
+	if not alive or (hull_damage <= 0.0 and shield_damage <= 0.0):
+		return outcome
+	_since_damage = 0.0
+	if shield_online:
+		var multiplier: float = CombatCatalog.shield_multiplier(weapon_family, shield_type)
+		var incoming: float = maxf(0.0, shield_damage * multiplier)
+		var absorbed: float = minf(shield, incoming)
+		shield -= absorbed
+		outcome.shield_damage = absorbed
+		if shield <= 0.0 and incoming > 0.0:
+			_enter_shield_offline()
+			outcome.shield_broken = true
+	else:
+		var dealt: float = minf(hull, maxf(0.0, hull_damage))
+		hull = maxf(0.0, hull - dealt)
+		outcome.hull_damage = dealt
+	if hull <= 0.0 and alive:
+		alive = false
+		afterburning = false
+		outcome.killed = true
+		died.emit()
+	return outcome
+
+
 func apply_damage(amount: float, _source_position: Vector3 = Vector3.ZERO) -> float:
 	if not alive or amount <= 0.0:
 		return 0.0
 	_since_damage = 0.0
-	var shield_absorbed: float = minf(shield, amount)
-	shield -= shield_absorbed
-	var hull_damage: float = amount - shield_absorbed
-	hull = maxf(0.0, hull - hull_damage)
+	var remaining: float = amount
+	if shield_online and shield > 0.0:
+		var shield_absorbed: float = minf(shield, remaining)
+		shield -= shield_absorbed
+		remaining -= shield_absorbed
+		if shield <= 0.0:
+			_enter_shield_offline()
+	hull = maxf(0.0, hull - remaining)
 	if hull <= 0.0 and alive:
 		alive = false
 		afterburning = false
@@ -313,6 +420,10 @@ func repair() -> void:
 	shield = MAX_SHIELD
 	boost = MAX_BOOST
 	weapon_energy = MAX_WEAPON_ENERGY
+	shield_online = true
+	shield_reboot_remaining = 0.0
+	shield_batteries = CombatCatalog.MAX_SHIELD_BATTERIES
+	nanobots = CombatCatalog.MAX_NANOBOTS
 
 
 func get_forward() -> Vector3:

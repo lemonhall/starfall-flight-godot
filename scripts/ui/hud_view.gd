@@ -264,15 +264,35 @@ func _draw_compass(player: PlayerShip, w: float) -> void:
 
 func _draw_credits(w: float) -> void:
 	var right: float = w - 42.0
-	_text(Vector2(right - 286.0, 52.0), "CREDITS  //  账户余额", 12, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true)
-	_text(Vector2(right - 286.0, 96.0), "%s" % _format_number(int(game.credits)), 44, AMBER, font_display, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true, 5)
-	draw_line(Vector2(right - 286.0, 108.0), Vector2(right, 108.0), Color(PANEL_LINE, 0.85), 1.0)
-	_text(Vector2(right - 286.0, 130.0), "追踪导弹  %d / %d" % [game.missiles, game.max_missiles], 14, WHITE, font_ui, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true)
-	_text(Vector2(right - 286.0, 152.0), "航时  %s   //   TAB 切换目标" % _format_time(float(game.mission_time)), 13, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 286.0, true)
+	var width: float = 336.0
+	var left: float = right - width
+	_text(Vector2(left, 52.0), "CREDITS  //  账户余额", 12, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	_text(Vector2(left, 96.0), "%s" % _format_number(int(game.credits)), 44, AMBER, font_display, HORIZONTAL_ALIGNMENT_RIGHT, width, true, 5)
+	draw_line(Vector2(left, 108.0), Vector2(right, 108.0), Color(PANEL_LINE, 0.85), 1.0)
+	var player: PlayerShip = game.player
+	var weapon_spec: Dictionary = player.active_weapon()
+	var weapon_color: Color = weapon_spec["ui_color"]
+	var weapon_slot: int = CombatCatalog.WEAPON_ORDER.find(player.selected_weapon) + 1
+	_text(Vector2(left, 130.0), "主炮 [%d] %s" % [weapon_slot, CombatCatalog.weapon_display(player.selected_weapon)], 15, weapon_color, font_bold, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	_text(Vector2(left, 149.0), "船体 %.1f  ·  护盾 %.1f  ·  耗电 %.1f/发" % [
+		float(weapon_spec["hull_damage"]), float(weapon_spec["shield_damage"]), float(weapon_spec["power"]),
+	], 12, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	var missile_spec: Dictionary = CombatCatalog.MISSILES[game.selected_missile]
+	var missile_slot: int = CombatCatalog.MISSILE_ORDER.find(game.selected_missile) + 5
+	_text(Vector2(left, 172.0), "副武器 [%d] %s  ×%d" % [
+		missile_slot, CombatCatalog.missile_display(game.selected_missile), int(game.missile_stock.get(game.selected_missile, 0)),
+	], 14, WHITE, font_ui, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	_text(Vector2(left, 191.0), "弹库  标枪%d  抹除%d  潜行%d  ·  反制 C ×%d" % [
+		int(game.missile_stock.get(CombatCatalog.JAVELIN, 0)), int(game.missile_stock.get(CombatCatalog.ERASER, 0)),
+		int(game.missile_stock.get(CombatCatalog.STALKER, 0)), int(game.countermeasures),
+	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	_text(Vector2(left, 210.0), "航时 %s  ·  TAB 目标  ·  %s" % [
+		_format_time(float(game.mission_time)), String(missile_spec["note"]),
+	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 
 
 func _draw_notices(w: float) -> void:
-	var y: float = 190.0
+	var y: float = 252.0
 	for notice: Dictionary in game.notices:
 		var ttl: float = float(notice.ttl)
 		var total: float = float(notice.get("total", 3.5))
@@ -292,8 +312,27 @@ func _draw_reticles(player: PlayerShip, w: float, h: float) -> void:
 	if camera == null:
 		return
 	var weapon_ratio: float = clampf(player.weapon_energy / PlayerShip.MAX_WEAPON_ENERGY, 0.0, 1.0)
-	# Mouse steering cursor: four broken arcs plus a centre dot and ticks.
-	var reticle_color: Color = CYAN if weapon_ratio > 0.15 else AMBER
+	var target = game.target
+	var lead_pip: Vector2 = Vector2.ZERO
+	var has_lead_pip: bool = false
+	var cursor_on_lead: bool = false
+	if target != null and target.alive:
+		# The marker uses the ACTIVE gun's projectile speed; switch guns and the
+		# required lead visibly changes. This marker is information only.
+		var lead: Vector3 = CombatMath.lead_position(
+			player.global_position, target.global_position, target.velocity,
+			float(player.active_weapon()["speed"])
+		)
+		if not camera.is_position_behind(lead):
+			var pip: Vector2 = camera.unproject_position(lead)
+			if Rect2(Vector2.ZERO, Vector2(w, h)).has_point(pip):
+				lead_pip = pip
+				has_lead_pip = true
+				cursor_on_lead = mouse.distance_to(pip) < 26.0
+	# Mouse cursor = fly-by-wire steering AND gun convergence point. There is no
+	# separate boresight reticle: the cursor itself is where the guns aim.
+	var weapon_color: Color = player.active_weapon()["ui_color"]
+	var reticle_color: Color = GREEN if cursor_on_lead else (weapon_color if weapon_ratio > 0.15 else AMBER)
 	draw_arc(mouse, 17.0, deg_to_rad(-76.0), deg_to_rad(-14.0), 7, reticle_color, 2.0, true)
 	draw_arc(mouse, 17.0, deg_to_rad(14.0), deg_to_rad(76.0), 7, reticle_color, 2.0, true)
 	draw_arc(mouse, 17.0, deg_to_rad(104.0), deg_to_rad(166.0), 7, reticle_color, 2.0, true)
@@ -304,20 +343,6 @@ func _draw_reticles(player: PlayerShip, w: float, h: float) -> void:
 	# Weapon capacitor fills a thin arc around the steering cursor.
 	draw_arc(mouse, 25.0, -PI * 0.5, -PI * 0.5 + TAU * weapon_ratio, 30, Color(CYAN, 0.56), 1.6, true)
 
-	# Actual gun bore. Can lag behind the steering cursor during a hard turn.
-	var boresight_world: Vector3 = player.global_position + player.get_forward() * 1000.0
-	if not camera.is_position_behind(boresight_world):
-		var boresight: Vector2 = camera.unproject_position(boresight_world)
-		if Rect2(Vector2.ZERO, Vector2(w, h)).grow(8.0).has_point(boresight):
-			draw_arc(boresight, 6.0, 0.0, TAU, 14, Color(WHITE, 0.72), 1.4, true)
-			draw_line(boresight + Vector2(-12, 0), boresight + Vector2(-4, 0), Color(WHITE, 0.62), 1.3, true)
-			draw_line(boresight + Vector2(4, 0), boresight + Vector2(12, 0), Color(WHITE, 0.62), 1.3, true)
-			draw_line(boresight + Vector2(0, -12), boresight + Vector2(0, -4), Color(WHITE, 0.62), 1.3, true)
-			draw_line(boresight + Vector2(0, 4), boresight + Vector2(0, 12), Color(WHITE, 0.62), 1.3, true)
-			if boresight.distance_to(mouse) > 72.0:
-				draw_circle(boresight, 1.7, WHITE)
-
-	var target = game.target
 	if target == null or not target.alive:
 		return
 	var target_pos: Vector3 = target.global_position
@@ -341,24 +366,33 @@ func _draw_reticles(player: PlayerShip, w: float, h: float) -> void:
 	var bar_width: float = maxf(focus_size * 2.35, 92.0)
 	var bar_x: float = screen_pos.x - bar_width * 0.5
 	var bar_y: float = screen_pos.y + focus_size + 9.0
-	_draw_bar(Rect2(bar_x, bar_y, bar_width, 4.0), target.shield / target.max_shield, CYAN, 1)
+	var target_shield_color: Color = CombatCatalog.shield_color(target.shield_type)
+	if target.shield <= 0.0:
+		target_shield_color = Color(MUTED, 0.65)
+	_draw_bar(Rect2(bar_x, bar_y, bar_width, 4.0), target.shield / maxf(target.max_shield, 0.01), target_shield_color, 1)
 	_draw_bar(Rect2(bar_x, bar_y + 7.0, bar_width, 5.0), target.hull / target.max_hull, RED, 1)
-	_text(Vector2(bar_x, bar_y + 25.0), "%d  %s" % [int(ceilf(target.get_total_hp())), _hp_caption(target)], 11, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_CENTER, bar_width, true)
+	var info_width: float = maxf(bar_width, 264.0)
+	var info_x: float = screen_pos.x - info_width * 0.5
+	var shield_state: String = CombatCatalog.shield_display(target.shield_type)
+	if target.shield <= 0.0:
+		shield_state += " · 离线"
+	_text(Vector2(info_x, bar_y + 25.0), "%s  ·  弱 %s" % [shield_state, String(CombatCatalog.SHIELDS[target.shield_type]["weak_to"])], 11, target_shield_color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, info_width, true)
+	_text(Vector2(info_x, bar_y + 40.0), "护盾 %d / %d  ·  船体 %d / %d" % [
+		int(ceilf(target.shield)), int(target.max_shield), int(ceilf(target.hull)), int(target.max_hull),
+	], 10, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_CENTER, info_width, true)
 
-	# Intercept pip: where to steer so high-speed cannon bolts meet the target.
-	var lead: Vector3 = CombatMath.lead_position(player.global_position, target_pos, target.velocity, game.PLAYER_BOLT_SPEED)
-	if not camera.is_position_behind(lead):
-		var pip: Vector2 = camera.unproject_position(lead)
-		if Rect2(Vector2.ZERO, Vector2(w, h)).has_point(pip):
-			var on_target: bool = mouse.distance_to(pip) < 26.0
-			var pip_color: Color = GREEN if on_target else Color(AMBER, 0.92)
-			_draw_diamond(pip, 5.0, pip_color, false)
-			draw_line(pip + Vector2(-9, 0), pip + Vector2(-4, 0), pip_color, 1.5, true)
-			draw_line(pip + Vector2(4, 0), pip + Vector2(9, 0), pip_color, 1.5, true)
-			draw_line(pip + Vector2(0, -9), pip + Vector2(0, -4), pip_color, 1.5, true)
-			draw_line(pip + Vector2(0, 4), pip + Vector2(0, 9), pip_color, 1.5, true)
-			if on_target and target.shield <= 0.0:
-				draw_arc(mouse, 23.0, -PI * 0.5, PI * 0.5, 16, GREEN, 1.5, true)
+	# Manual lead marker. Place the mouse cursor on this pip yourself: when the
+	# cursor is on it the ring turns green, and the bolts (fired toward the
+	# cursor) should meet the target there. No automatic aim is applied.
+	if has_lead_pip:
+		var pip_color: Color = GREEN if cursor_on_lead else Color(AMBER, 0.95)
+		_draw_diamond(lead_pip, 6.0, pip_color, false)
+		draw_line(lead_pip + Vector2(-11, 0), lead_pip + Vector2(-5, 0), pip_color, 1.6, true)
+		draw_line(lead_pip + Vector2(5, 0), lead_pip + Vector2(11, 0), pip_color, 1.6, true)
+		draw_line(lead_pip + Vector2(0, -11), lead_pip + Vector2(0, -5), pip_color, 1.6, true)
+		draw_line(lead_pip + Vector2(0, 5), lead_pip + Vector2(0, 11), pip_color, 1.6, true)
+		if cursor_on_lead:
+			draw_arc(mouse, 23.0, -PI * 0.5, PI * 0.5, 16, GREEN, 1.6, true)
 
 
 func _hp_caption(target: RaiderShip) -> String:
@@ -519,28 +553,42 @@ func _draw_radar_triangle(center: Vector2, half: float, angle: float, color: Col
 
 
 func _draw_player_status(player: PlayerShip, _w: float, h: float) -> void:
-	var origin := Vector2(42.0, h - 154.0)
-	draw_rect(Rect2(origin, Vector2(326.0, 118.0)), PANEL)
+	var origin := Vector2(42.0, h - 198.0)
+	draw_rect(Rect2(origin, Vector2(326.0, 164.0)), PANEL)
 	draw_rect(Rect2(origin, Vector2(326, 2)), Color(PANEL_LINE, 0.65))
 	_text(origin + Vector2(16, 24), "KESTREL-IX", 15, WHITE, font_display)
 	_text(origin + Vector2(124, 24), "//  护航截击机", 12, MUTED, font_ui)
-	_text(origin + Vector2(252, 24), "SYS", 12, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 58.0)
+	_text(origin + Vector2(220, 24), "F/G 消耗品就绪", 11, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 90.0)
 	var bar_left: float = origin.x + 16.0
 	var bar_width: float = 294.0
-	# Shield
-	_text(Vector2(bar_left, origin.y + 49.0), "护盾  SHIELD", 12, Color(CYAN_SOFT, 1.0), font_ui)
-	_text(Vector2(bar_left, origin.y + 49.0), "%03d" % int(ceilf(player.shield)), 14, CYAN, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
-	_draw_bar(Rect2(bar_left, origin.y + 56.0, bar_width, 7.0), player.shield / PlayerShip.MAX_SHIELD, CYAN, 16)
-	# Hull
+	# Shield: type + capacity + offline reboot countdown.
+	var shield_color: Color = CombatCatalog.shield_color(player.shield_type)
+	if player.shield_online:
+		_text(Vector2(bar_left, origin.y + 47.0), "护盾  " + CombatCatalog.shield_display(player.shield_type), 12, shield_color, font_ui)
+		_text(Vector2(bar_left, origin.y + 47.0), "%03d" % int(ceilf(player.shield)), 14, shield_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+		_draw_bar(Rect2(bar_left, origin.y + 54.0, bar_width, 6.0), player.shield / PlayerShip.MAX_SHIELD, shield_color, 16)
+	else:
+		_text(Vector2(bar_left, origin.y + 47.0), "护盾离线  //  %.1fs 后重启" % player.shield_reboot_remaining, 12, AMBER, font_ui)
+		_draw_bar(Rect2(bar_left, origin.y + 54.0, bar_width, 6.0), 0.0, Color(AMBER, 0.4), 16)
+	# Hull.
 	var hull_ratio: float = player.hull / PlayerShip.MAX_HULL
 	var hull_color: Color = GREEN if hull_ratio > 0.5 else (AMBER if hull_ratio > 0.25 else RED)
-	_text(Vector2(bar_left, origin.y + 81.0), "船体  HULL", 12, Color(GREEN if hull_ratio > 0.5 else AMBER, 1.0), font_ui)
-	_text(Vector2(bar_left, origin.y + 81.0), "%03d" % int(ceilf(player.hull)), 14, hull_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
-	_draw_bar(Rect2(bar_left, origin.y + 88.0, bar_width, 7.0), hull_ratio, hull_color, 16)
-	# Boost
-	_text(Vector2(bar_left, origin.y + 107.0), "加力  BOOST", 11, Color(AMBER, 0.95), font_ui)
-	_text(Vector2(bar_left, origin.y + 107.0), "%03d%%" % int(roundf(player.boost)), 12, AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
-	_draw_bar(Rect2(bar_left, origin.y + 111.0, bar_width, 3.0), player.boost / PlayerShip.MAX_BOOST, AMBER, 1)
+	_text(Vector2(bar_left, origin.y + 75.0), "船体  HULL", 12, Color(hull_color, 1.0), font_ui)
+	_text(Vector2(bar_left, origin.y + 75.0), "%03d" % int(ceilf(player.hull)), 14, hull_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_draw_bar(Rect2(bar_left, origin.y + 82.0, bar_width, 6.0), hull_ratio, hull_color, 16)
+	# Weapon capacitor.
+	var energy_color: Color = player.active_weapon()["ui_color"]
+	var energy_ratio: float = clampf(player.weapon_energy / PlayerShip.MAX_WEAPON_ENERGY, 0.0, 1.0)
+	_text(Vector2(bar_left, origin.y + 103.0), "武器电容  POWER", 12, energy_color, font_ui)
+	_text(Vector2(bar_left, origin.y + 103.0), "%03d" % int(ceilf(player.weapon_energy)), 14, energy_color if energy_ratio > 0.15 else AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_draw_bar(Rect2(bar_left, origin.y + 110.0, bar_width, 5.0), energy_ratio, energy_color if energy_ratio > 0.2 else AMBER, 20)
+	# Thruster charge.
+	_text(Vector2(bar_left, origin.y + 131.0), "加力  THRUSTER", 11, Color(AMBER, 0.95), font_ui)
+	_text(Vector2(bar_left, origin.y + 131.0), "%03d%%" % int(roundf(player.boost)), 12, AMBER, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, bar_width)
+	_draw_bar(Rect2(bar_left, origin.y + 136.0, bar_width, 3.0), player.boost / PlayerShip.MAX_BOOST, AMBER, 1)
+	# Limited defensive consumables.
+	_text(Vector2(bar_left, origin.y + 154.0), "F 护盾电池 ×%d" % player.shield_batteries, 12, CYAN if player.shield_batteries > 0 else Color(MUTED, 0.55), font_ui)
+	_text(Vector2(bar_left + 140.0, origin.y + 154.0), "G 纳米机器人 ×%d" % player.nanobots, 12, GREEN if player.nanobots > 0 else Color(MUTED, 0.55), font_ui)
 
 
 func _draw_throttle(player: PlayerShip, w: float, h: float) -> void:
@@ -613,7 +661,7 @@ func _draw_dock_prompt(player: PlayerShip, _w: float, h: float) -> void:
 	var key_rect := Rect2(rect.position + Vector2(12.0, 10.0), Vector2(30.0, 28.0))
 	draw_rect(key_rect, AMBER)
 	_text(key_rect.position + Vector2(0, 21.0), "E", 18, DEEP, font_display, HORIZONTAL_ALIGNMENT_CENTER, 30.0)
-	var prompt: String = "靠港结算合同" if game.kills >= game.kill_goal else "靠港 · 修复船体并补充导弹"
+	var prompt: String = "靠港结算合同" if game.kills >= game.kill_goal else "靠港 · 修复船体并补满弹药 / 消耗品"
 	_text(Vector2(rect.position.x + 54.0, rect.position.y + 31.0), prompt, 18, Color("#ffe8c4"), font_bold)
 
 

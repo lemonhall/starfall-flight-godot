@@ -3,13 +3,8 @@ extends Node3D
 ## Feather-light vertical slice built around the ported Freelancer-style
 ## fly-by-wire controller: title → brawl → salvage → dock → debrief.
 
-const PLAYER_BOLT_SPEED: float = 620.0
 const ENEMY_BOLT_SPEED: float = 310.0
-const PLAYER_BOLT_DAMAGE: float = 11.0
-const PRIMARY_INTERVAL: float = 0.155
-const WEAPON_ENERGY_COST: float = 1.35
-const MISSILE_DAMAGE: float = 125.0
-const MAX_MISSILES: int = 4
+const GUN_AIM_FALLBACK_DEPTH: float = 700.0
 const CONTRACT_BONUS: int = 2500
 const START_CREDITS: int = 1200
 const PLAYFIELD_SOFT_RADIUS: float = 1100.0
@@ -48,11 +43,17 @@ var kills: int = 0
 var kill_goal: int = 5
 var credits: int = START_CREDITS
 var mission_time: float = 0.0
-var missiles: int = MAX_MISSILES
-var max_missiles: int = MAX_MISSILES
+var missile_stock: Dictionary = {}
+var selected_missile: StringName = CombatCatalog.JAVELIN
+var countermeasures: int = CombatCatalog.MAX_COUNTERMEASURES
+var max_countermeasures: int = CombatCatalog.MAX_COUNTERMEASURES
 var shots_fired: int = 0
 var shots_hit: int = 0
 var missiles_fired: int = 0
+var countermeasures_used: int = 0
+var shield_batteries_used: int = 0
+var nanobots_used: int = 0
+var missiles_by_type: Dictionary = {}
 var pickups_collected: int = 0
 var notices: Array[Dictionary] = []
 var damage_flash: float = 0.0
@@ -67,6 +68,8 @@ var _primary_barrel: int = 0
 var _friendly_bolts: Array[Dictionary] = []
 var _enemy_bolts: Array[Dictionary] = []
 var _missiles: Array[Dictionary] = []
+var _incoming_missiles: Array[Dictionary] = []
+var _enemy_missile_cooldown: float = CombatCatalog.ENEMY_MISSILE_FIRST_DELAY
 var _pickups: Array[Dictionary] = []
 var _effects: Array[Dictionary] = []
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -75,6 +78,7 @@ var _player_bolt_mesh: BoxMesh
 var _enemy_bolt_mesh: BoxMesh
 var _player_bolt_material: StandardMaterial3D
 var _enemy_bolt_material: StandardMaterial3D
+var _player_weapon_materials: Dictionary = {}
 
 # Scripted screenshot / QA hooks. Normal play never sets these.
 var _capture_path: String = ""
@@ -104,6 +108,9 @@ func _register_actions() -> void:
 	_action_key("strafe_right", KEY_D)
 	_action_key("boost", KEY_SHIFT)
 	_action_key("fire_primary", KEY_SPACE)
+	var fire_mouse := InputEventMouseButton.new()
+	fire_mouse.button_index = MOUSE_BUTTON_RIGHT
+	InputMap.action_add_event("fire_primary", fire_mouse)
 
 
 func _action_key(action: StringName, physical_key: Key) -> void:
@@ -234,6 +241,9 @@ func _build_actors() -> void:
 	_enemy_bolt_mesh = MeshKit.box(Vector3(0.34, 0.34, 4.8))
 	_player_bolt_material = MeshKit.additive(Color(0.5, 1.65, 2.7, 1.0))
 	_enemy_bolt_material = MeshKit.additive(Color(3.3, 0.82, 0.25, 1.0))
+	for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
+		var weapon_tint: Color = CombatCatalog.WEAPONS[weapon_id]["color"]
+		_player_weapon_materials[weapon_id] = MeshKit.additive(weapon_tint)
 
 
 func _add_audio_and_hud() -> void:
@@ -282,6 +292,7 @@ func _enter_title() -> void:
 func start_game(_from_title: bool = true) -> void:
 	help_open = false
 	_capture_auto_fire = false
+	_hud_mouse_override_active = false
 	_clear_transients()
 	_reset_mission_data()
 	player.visible = true
@@ -360,12 +371,19 @@ func _reset_mission_data() -> void:
 	shots_fired = 0
 	shots_hit = 0
 	missiles_fired = 0
+	countermeasures_used = 0
+	shield_batteries_used = 0
+	nanobots_used = 0
+	missiles_by_type = {}
+	missile_stock = CombatCatalog.default_missile_stock()
+	selected_missile = CombatCatalog.JAVELIN
+	countermeasures = max_countermeasures
 	pickups_collected = 0
-	missiles = MAX_MISSILES
 	damage_flash = 0.0
 	_objective_return_announced = false
 	_primary_cooldown = 0.0
 	_missile_cooldown = 0.0
+	_enemy_missile_cooldown = CombatCatalog.ENEMY_MISSILE_FIRST_DELAY
 	notices.clear()
 
 
@@ -376,6 +394,8 @@ func _clear_transients() -> void:
 		_free_node_if_valid(bolt.get("node"))
 	for missile: Dictionary in _missiles:
 		_free_node_if_valid(missile.get("node"))
+	for missile: Dictionary in _incoming_missiles:
+		_free_node_if_valid(missile.get("node"))
 	for pickup: Dictionary in _pickups:
 		_free_node_if_valid(pickup.get("node"))
 	for effect: Dictionary in _effects:
@@ -383,6 +403,7 @@ func _clear_transients() -> void:
 	_friendly_bolts.clear()
 	_enemy_bolts.clear()
 	_missiles.clear()
+	_incoming_missiles.clear()
 	_pickups.clear()
 	_effects.clear()
 	notices.clear()
@@ -462,10 +483,10 @@ func request_dock() -> bool:
 		return false
 	if kills < kill_goal:
 		player.repair()
-		missiles = max_missiles
+		_restock_munitions()
 		if audio != null:
 			audio.play("dock", 1.1, -6.0)
-		_add_notice("已靠港  //  船体修复，导弹补满", COLOR_CYAN, 3.2)
+		_add_notice("已靠港  //  船体修复，弹药与消耗品补满", COLOR_CYAN, 3.2)
 		return true
 
 	credits += CONTRACT_BONUS
@@ -494,7 +515,16 @@ func get_result_stats() -> Dictionary:
 		"pickups_collected": pickups_collected,
 		"mission_time": mission_time,
 		"credits": credits,
+		"countermeasures_used": countermeasures_used,
+		"shield_batteries_used": shield_batteries_used,
+		"nanobots_used": nanobots_used,
+		"missiles_by_type": missiles_by_type.duplicate(),
 	}
+
+
+func _restock_munitions() -> void:
+	missile_stock = CombatCatalog.default_missile_stock()
+	countermeasures = max_countermeasures
 
 
 # ---------------------------------------------------------------------------
@@ -535,6 +565,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cycle_target()
 			elif key == KEY_Q:
 				_fire_missile()
+			elif key == KEY_C:
+				_use_countermeasure()
+			elif key == KEY_F:
+				_use_shield_battery()
+			elif key == KEY_G:
+				_use_nanobot()
+			elif key >= KEY_1 and key <= KEY_4:
+				_select_weapon_slot(int(key - KEY_1))
+			elif key >= KEY_5 and key <= KEY_7:
+				_select_missile_slot(int(key - KEY_5))
 			elif key == KEY_E:
 				request_dock()
 		"paused":
@@ -567,12 +607,19 @@ func _physics_process(delta: float) -> void:
 		return
 	_primary_cooldown = maxf(0.0, _primary_cooldown - delta)
 	_missile_cooldown = maxf(0.0, _missile_cooldown - delta)
+	_enemy_missile_cooldown = maxf(0.0, _enemy_missile_cooldown - delta)
 	_collision_cooldown = maxf(0.0, _collision_cooldown - delta)
 	_energy_notice_cooldown = maxf(0.0, _energy_notice_cooldown - delta)
 	if _capture_auto_fire or Input.is_action_pressed("fire_primary"):
 		_fire_primary()
 	_update_laser_bolts(delta)
 	_update_missiles(delta)
+	_update_incoming_missiles(delta)
+	if _enemy_missile_cooldown <= 0.0 and _incoming_missiles.is_empty():
+		if _launch_enemy_missile():
+			_enemy_missile_cooldown = CombatCatalog.ENEMY_MISSILE_INTERVAL
+		else:
+			_enemy_missile_cooldown = 1.5
 	_handle_player_collisions(delta)
 	_ensure_target_valid()
 
@@ -673,30 +720,122 @@ func _ensure_target_valid() -> void:
 func _fire_primary() -> void:
 	if state != "playing" or player == null or not player.alive or _primary_cooldown > 0.0:
 		return
-	if player.weapon_energy < WEAPON_ENERGY_COST * 2.0:
+	var weapon_spec: Dictionary = player.active_weapon()
+	var cost_per_gun: float = float(weapon_spec["power"])
+	var muzzles: Array[Vector3] = player.muzzle_positions()
+	var volley_cost: float = cost_per_gun * float(muzzles.size())
+	if player.weapon_energy < volley_cost:
 		if _energy_notice_cooldown <= 0.0:
 			_energy_notice_cooldown = 1.2
 			_add_notice("武器电容充电中", COLOR_AMBER, 1.2)
+		_primary_cooldown = 0.1
 		return
-	_primary_cooldown = PRIMARY_INTERVAL
-	var forward: Vector3 = player.get_forward()
-	var muzzles: Array[Vector3] = player.muzzle_positions()
-	var aim_point: Vector3 = player.global_position + forward * 620.0
-	if target != null and target.alive:
-		var to_target: Vector3 = (target.global_position - player.global_position).normalized()
-		if forward.dot(to_target) > 0.925:
-			aim_point = CombatMath.lead_position(player.global_position, target.global_position, target.velocity, PLAYER_BOLT_SPEED)
+	_primary_cooldown = 1.0 / maxf(float(weapon_spec["refire"]), 0.01)
+	# Manual aiming: the cursor itself is the point the guns converge on.
+	# There is deliberately no auto-lead/auto-convergence on the selected target.
+	var aim_point: Vector3 = _gun_aim_point(effective_mouse_position(), weapon_spec)
+	var speed: float = float(weapon_spec["speed"])
+	var bolt_life: float = float(weapon_spec["range"]) / speed
+	var tint: Color = weapon_spec["color"]
+	var bolt_material: StandardMaterial3D = _player_weapon_materials.get(player.selected_weapon, _player_bolt_material)
 	for i: int in muzzles.size():
-		if not player.consume_weapon_energy(WEAPON_ENERGY_COST):
+		if not player.consume_weapon_energy(cost_per_gun):
 			break
 		var origin: Vector3 = muzzles[i]
 		var direction: Vector3 = (aim_point - origin).normalized()
-		_spawn_laser_bolt(true, origin, direction, PLAYER_BOLT_SPEED, PLAYER_BOLT_DAMAGE)
+		_spawn_laser_bolt(
+			true, origin, direction, speed,
+			float(weapon_spec["hull_damage"]), float(weapon_spec["shield_damage"]),
+			player.selected_weapon, bolt_life, bolt_material
+		)
 		shots_fired += 1
 	_primary_barrel = (_primary_barrel + 1) % 2
-	_spawn_flash(muzzles[_primary_barrel], Color(0.45, 1.45, 2.2, 0.8), 0.18, 1.15, 0.075)
+	_spawn_flash(muzzles[_primary_barrel], Color(tint, 0.82), 0.18, 1.15, 0.075)
 	if audio != null:
 		audio.play("laser", 0.96 + float(_primary_barrel) * 0.07 + _rng.randf_range(-0.015, 0.015), -3.0)
+
+
+func _gun_aim_point(mouse_pos: Vector2, weapon_spec: Dictionary) -> Vector3:
+	var camera: Camera3D = player.camera
+	if camera == null or camera.is_position_behind(player.global_position):
+		return player.global_position + player.get_forward() * GUN_AIM_FALLBACK_DEPTH
+	var ray_origin: Vector3 = camera.project_ray_origin(mouse_pos)
+	var ray_normal: Vector3 = camera.project_ray_normal(mouse_pos).normalized()
+	var camera_forward: Vector3 = -camera.global_basis.z.normalized()
+	var depth: float = GUN_AIM_FALLBACK_DEPTH
+	if target != null and target.alive:
+		# Depth is taken from the lead marker's plane so that, when the cursor
+		# sits on the marker, the ray passes through that exact world point.
+		# The cursor's horizontal/vertical position still decides the aim point.
+		var marker: Vector3 = CombatMath.lead_position(
+			player.global_position, target.global_position, target.velocity, float(weapon_spec["speed"])
+		)
+		var marker_depth: float = (marker - ray_origin).dot(camera_forward)
+		if marker_depth > 25.0:
+			depth = marker_depth
+	var denom: float = maxf(ray_normal.dot(camera_forward), 0.05)
+	return ray_origin + ray_normal * (depth / denom)
+
+
+func _select_weapon_slot(slot: int) -> void:
+	if state != "playing" or player == null or not player.alive:
+		return
+	if not player.select_weapon(slot):
+		return
+	var spec: Dictionary = player.active_weapon()
+	_add_notice("炮组 [%d] %s" % [slot + 1, CombatCatalog.weapon_display(player.selected_weapon)], spec["ui_color"], 2.2)
+	if audio != null:
+		audio.play("ui", 1.25, -9.0)
+
+
+func _select_missile_slot(slot: int) -> void:
+	if state != "playing":
+		return
+	if slot < 0 or slot >= CombatCatalog.MISSILE_ORDER.size():
+		return
+	selected_missile = CombatCatalog.MISSILE_ORDER[slot]
+	_add_notice("导弹 [%d] %s  ×%d" % [
+		slot + 5, CombatCatalog.missile_display(selected_missile),
+		int(missile_stock.get(selected_missile, 0)),
+	], CombatCatalog.MISSILES[selected_missile]["color"], 2.2)
+	if audio != null:
+		audio.play("ui", 1.1, -10.0)
+
+
+func _use_shield_battery() -> bool:
+	if state != "playing" or player == null or not player.alive:
+		return false
+	if player.shield_batteries <= 0:
+		_add_notice("护盾电池已用尽", COLOR_AMBER, 1.8)
+		return false
+	if not player.use_shield_battery():
+		_add_notice("护盾已满", COLOR_MUTED, 1.2)
+		return false
+	shield_batteries_used += 1
+	_add_notice("护盾电池  //  +%d 护盾 · 剩余 %d" % [
+		int(roundf(CombatCatalog.SHIELD_BATTERY_RESTORE)), player.shield_batteries,
+	], COLOR_CYAN, 2.4)
+	if audio != null:
+		audio.play("dock", 1.22, -8.0)
+	return true
+
+
+func _use_nanobot() -> bool:
+	if state != "playing" or player == null or not player.alive:
+		return false
+	if player.nanobots <= 0:
+		_add_notice("纳米机器人已用尽", COLOR_AMBER, 1.8)
+		return false
+	if not player.use_nanobot():
+		_add_notice("船体完好", COLOR_MUTED, 1.2)
+		return false
+	nanobots_used += 1
+	_add_notice("纳米机器人  //  +%d 船体 · 剩余 %d" % [
+		int(roundf(CombatCatalog.NANOBOT_RESTORE)), player.nanobots,
+	], COLOR_GREEN, 2.4)
+	if audio != null:
+		audio.play("pickup", 0.86, -8.0)
+	return true
 
 
 func _fire_missile() -> void:
@@ -709,13 +848,16 @@ func _fire_missile() -> void:
 	if target == null or not target.alive:
 		_add_notice("没有可锁定的目标", COLOR_MUTED, 1.7)
 		return
-	if missiles <= 0:
-		_add_notice("导弹发射管已空  //  靠港补充", COLOR_AMBER, 2.0)
+	var ammo: int = int(missile_stock.get(selected_missile, 0))
+	var missile_spec: Dictionary = CombatCatalog.MISSILES[selected_missile]
+	if ammo <= 0:
+		_add_notice("%s 已空  //  靠港补充" % missile_spec["display_name"], COLOR_AMBER, 2.0)
 		if audio != null:
 			audio.play("ui", 0.55, -5.0)
 		return
 	_missile_cooldown = 0.65
-	missiles -= 1
+	missile_stock[selected_missile] = ammo - 1
+	missiles_by_type[selected_missile] = int(missiles_by_type.get(selected_missile, 0)) + 1
 	missiles_fired += 1
 	var launch_direction: Vector3 = player.get_forward()
 	var launch_position: Vector3 = player.global_position + launch_direction * 2.0 - player.global_basis.y * 1.25
@@ -728,14 +870,18 @@ func _fire_missile() -> void:
 		"node": missile_node,
 		"position": launch_position,
 		"direction": launch_direction,
-		"speed": maxf(125.0, player.get_speed() + 30.0),
+		"speed": maxf(float(missile_spec["speed_start"]), player.get_speed() + 30.0),
 		"target": target,
-		"life": 5.5,
-		"damage": MISSILE_DAMAGE,
+		"life": float(missile_spec["life"]),
+		"type": selected_missile,
+		"hull_damage": float(missile_spec["hull_damage"]),
+		"shield_damage": float(missile_spec["shield_damage"]),
+		"family": missile_spec["family"],
 		"age": 0.0,
 	})
-	_spawn_flash(launch_position, Color(1.9, 0.8, 0.32, 0.9), 0.55, 3.2, 0.3)
-	_add_notice("导弹离架  //  追踪 %s" % target.callsign, COLOR_AMBER, 2.3)
+	var missile_color: Color = missile_spec["color"]
+	_spawn_flash(launch_position, Color(missile_color, 0.9), 0.55, 3.2, 0.3)
+	_add_notice("导弹离架  //  %s → %s" % [missile_spec["display_name"], target.callsign], COLOR_AMBER, 2.3)
 	if audio != null:
 		audio.play("missile_launch", 1.0, -3.0)
 
@@ -763,11 +909,24 @@ func _orient_node(node: Node3D, direction: Vector3) -> void:
 	node.look_at(node.global_position + direction, up)
 
 
-func _spawn_laser_bolt(friendly: bool, origin: Vector3, direction: Vector3, speed: float, damage: float) -> void:
+func _spawn_laser_bolt(
+		friendly: bool,
+		origin: Vector3,
+		direction: Vector3,
+		speed: float,
+		hull_damage: float,
+		shield_damage: float,
+		family: StringName,
+		life: float,
+		bolt_material: StandardMaterial3D = null
+) -> void:
 	var bolt := MeshInstance3D.new()
-	bolt.name = "PulseBolt"
+	bolt.name = "GunBolt"
 	bolt.mesh = _player_bolt_mesh if friendly else _enemy_bolt_mesh
-	bolt.material_override = _player_bolt_material if friendly else _enemy_bolt_material
+	if bolt_material != null:
+		bolt.material_override = bolt_material
+	else:
+		bolt.material_override = _player_bolt_material if friendly else _enemy_bolt_material
 	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(bolt)
 	bolt.global_position = origin
@@ -777,8 +936,10 @@ func _spawn_laser_bolt(friendly: bool, origin: Vector3, direction: Vector3, spee
 		"node": bolt,
 		"position": origin,
 		"velocity": direction * speed,
-		"life": 1.45 if friendly else 1.9,
-		"damage": damage,
+		"life": life,
+		"hull_damage": hull_damage,
+		"shield_damage": shield_damage,
+		"family": family,
 	}
 	if friendly:
 		_friendly_bolts.append(coin)
@@ -786,10 +947,20 @@ func _spawn_laser_bolt(friendly: bool, origin: Vector3, direction: Vector3, spee
 		_enemy_bolts.append(coin)
 
 
-func _on_raider_fired(muzzle_position: Vector3, direction: Vector3, damage: float, is_ace: bool) -> void:
+func _on_raider_fired(
+		muzzle_position: Vector3,
+		direction: Vector3,
+		hull_damage: float,
+		shield_damage: float,
+		family: StringName,
+		is_ace: bool
+) -> void:
 	if state != "playing":
 		return
-	_spawn_laser_bolt(false, muzzle_position, direction, ENEMY_BOLT_SPEED, damage if not is_ace else damage)
+	_spawn_laser_bolt(
+		false, muzzle_position, direction, ENEMY_BOLT_SPEED,
+		hull_damage, shield_damage, family, 1.9, _enemy_bolt_material
+	)
 	if audio != null:
 		audio.play("enemy_laser", 1.0 + _rng.randf_range(-0.05, 0.05), -12.0 if not is_ace else -9.0)
 	if is_ace:
@@ -848,17 +1019,24 @@ func _update_one_bolt_group(bolts: Array[Dictionary], delta: float, friendly: bo
 
 		if best_t <= 1.0:
 			if hit_raider != null:
-				var shielded: bool = hit_raider.shield > 0.0
-				hit_raider.take_damage(float(bolt.damage), player.global_position)
+				var hit_outcome: Dictionary = hit_raider.take_hit(
+					float(bolt.hull_damage), float(bolt.shield_damage), bolt.family, player.global_position
+				)
+				var shielded: bool = float(hit_outcome.shield_damage) > 0.0
 				if friendly:
 					shots_hit += 1
 				_spawn_hit_sparks(hit_position, Color(0.35, 1.2, 2.2, 0.9) if shielded else Color(2.5, 1.25, 0.4, 0.9), 0.65)
 				if audio != null:
 					audio.play("shield_hit" if shielded else "hit", 1.0 + _rng.randf_range(-0.07, 0.07), -7.0 if friendly else -14.0)
 			elif hit_player:
-				var had_shield: bool = player.shield > 0.0
-				player.apply_damage(float(bolt.damage), old_position - bolt.velocity)
-				damage_flash = maxf(damage_flash, 0.85 if not had_shield else 0.5)
+				var hit_outcome: Dictionary = player.apply_hit(
+					float(bolt.hull_damage), float(bolt.shield_damage), bolt.family, old_position - bolt.velocity
+				)
+				var had_shield: bool = float(hit_outcome.shield_damage) > 0.0
+				if float(hit_outcome.hull_damage) > 0.0:
+					damage_flash = maxf(damage_flash, 0.85)
+				else:
+					damage_flash = maxf(damage_flash, 0.45)
 				_spawn_hit_sparks(hit_position, Color(0.45, 1.2, 2.2, 0.95) if had_shield else Color(2.6, 0.65, 0.25, 0.95), 0.9)
 				if audio != null:
 					audio.play("shield_hit" if had_shield else "hurt", 1.35 if had_shield else 1.0, -3.0)
@@ -890,23 +1068,27 @@ func _update_missiles(delta: float) -> void:
 		var direction_now: Vector3 = missile.direction
 		var speed_now: float = missile.speed
 		var target_now: RaiderShip = missile.target
+		var missile_type: StringName = missile.type
+		var missile_spec: Dictionary = CombatCatalog.MISSILES[missile_type]
 		if missile.life <= 0.0:
 			_spawn_explosion(position_now, 0.55)
 			_free_node_if_valid(missile.node)
 			_missiles.remove_at(i)
 			continue
 		if target_now == null or not is_instance_valid(target_now) or not target_now.alive:
-			target_now = _nearest_alive_enemy(position_now)
+			# A missile never re-acquires a different target; it flies on and
+			# expires if its original target was destroyed.
+			target_now = null
 			missile.target = target_now
 		if target_now != null:
-			var predicted: Vector3 = CombatMath.lead_position(position_now, target_now.global_position, target_now.velocity, clampf(speed_now + 55.0, 190.0, 310.0))
+			var predicted: Vector3 = CombatMath.lead_position(position_now, target_now.global_position, target_now.velocity, float(missile_spec["speed_max"]))
 			var desired: Vector3 = (predicted - position_now).normalized()
 			if desired.length_squared() > 0.1:
 				var angle: float = direction_now.angle_to(desired)
 				if angle > 0.0001:
-					var turn_fraction: float = clampf(3.8 * delta / angle, 0.0, 1.0)
+					var turn_fraction: float = clampf(float(missile_spec["turn_rate"]) * delta / angle, 0.0, 1.0)
 					direction_now = direction_now.slerp(desired, turn_fraction).normalized()
-		speed_now = minf(335.0, speed_now + 185.0 * delta)
+		speed_now = minf(float(missile_spec["speed_max"]), speed_now + float(missile_spec["accel"]) * delta)
 		var new_position: Vector3 = position_now + direction_now * speed_now * delta
 		var motion_length: float = maxf(position_now.distance_to(new_position), 0.001)
 
@@ -920,7 +1102,10 @@ func _update_missiles(delta: float) -> void:
 			var lethal_radius: float = target_now.collision_radius + 5.2
 			if closest_target.distance_squared_to(target_now.global_position) <= lethal_radius * lethal_radius:
 				var explosion_point: Vector3 = closest_target
-				target_now.take_damage(float(missile.damage), player.global_position)
+				target_now.take_hit(
+					float(missile.hull_damage), float(missile.shield_damage),
+					missile.family, player.global_position
+				)
 				_spawn_explosion(explosion_point, 1.35)
 				if audio != null:
 					audio.play("explosion", 1.12, -1.0)
@@ -958,6 +1143,135 @@ func _nearest_alive_enemy(from_position: Vector3) -> RaiderShip:
 			best_distance = distance
 			best = enemy
 	return best
+
+
+func _launch_enemy_missile() -> bool:
+	if state != "playing" or player == null or not player.alive:
+		return false
+	var source: RaiderShip = null
+	var best_distance: float = 520.0 * 520.0
+	for raider: RaiderShip in enemies:
+		if not raider.alive or not raider.active:
+			continue
+		var distance_sq: float = raider.global_position.distance_squared_to(player.global_position)
+		if distance_sq < best_distance:
+			best_distance = distance_sq
+			source = raider
+	if source == null:
+		return false
+	var direction: Vector3 = (player.global_position - source.global_position).normalized()
+	if direction.length_squared() < 0.01:
+		direction = player.get_forward()
+	var launch_position: Vector3 = source.global_position + direction * 3.0 - source.global_basis.y * 1.4
+	var node: Node3D = _build_missile_visual()
+	node.name = "IncomingMissile"
+	add_child(node)
+	node.global_position = launch_position
+	node.reset_physics_interpolation()
+	_orient_node(node, direction)
+	_incoming_missiles.append({
+		"node": node,
+		"position": launch_position,
+		"direction": direction,
+		"speed": 130.0,
+		"speed_max": 220.0,
+		"accel": 120.0,
+		"turn_rate": 1.5,
+		"life": 5.0,
+		"age": 0.0,
+		"seeking": true,
+		"hull_damage": 18.0,
+		"shield_damage": 16.0,
+		"family": &"explosive",
+		"source": source.callsign,
+	})
+	_add_notice("来袭导弹  //  %s · 按 C 投放反制" % source.callsign, COLOR_AMBER, 2.8)
+	if audio != null:
+		audio.play("missile_launch", 0.72, -7.0)
+	return true
+
+
+func _use_countermeasure() -> bool:
+	if state != "playing" or player == null or not player.alive:
+		return false
+	if countermeasures <= 0:
+		_add_notice("反制弹已用尽", COLOR_AMBER, 1.8)
+		return false
+	var tracked: Array[int] = []
+	for i: int in _incoming_missiles.size():
+		var incoming: Dictionary = _incoming_missiles[i]
+		if bool(incoming.get("seeking", false)) and incoming.position.distance_to(player.global_position) <= 260.0:
+			tracked.append(i)
+	if tracked.is_empty():
+		_add_notice("没有锁定中的来袭导弹", COLOR_MUTED, 1.4)
+		return false
+	countermeasures -= 1
+	countermeasures_used += 1
+	for index: int in tracked:
+		var incoming: Dictionary = _incoming_missiles[index]
+		incoming.seeking = false
+		incoming.life = minf(float(incoming.life), 1.4)
+		var jitter := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0))
+		incoming.direction = (incoming.direction + jitter * 0.55).normalized()
+	_add_notice("反制投放  //  来袭导弹丢失制导 · 剩余 %d" % countermeasures, COLOR_CYAN, 2.4)
+	_spawn_flash(player.global_position - player.get_forward() * 3.0, Color(0.8, 1.4, 1.9, 0.75), 0.7, 3.2, 0.4, player.linear_velocity, 0.5)
+	if audio != null:
+		audio.play("ui", 0.75, -3.0)
+	return true
+
+
+func _update_incoming_missiles(delta: float) -> void:
+	for i: int in range(_incoming_missiles.size() - 1, -1, -1):
+		var incoming: Dictionary = _incoming_missiles[i]
+		incoming.age = float(incoming.age) + delta
+		incoming.life = float(incoming.life) - delta
+		var position_now: Vector3 = incoming.position
+		var direction_now: Vector3 = incoming.direction
+		var speed_now: float = incoming.speed
+		var node: Node3D = incoming.node
+		if float(incoming.life) <= 0.0 or not is_instance_valid(node):
+			if is_instance_valid(node):
+				_spawn_explosion(position_now, 0.55)
+				_free_node_if_valid(node)
+			_incoming_missiles.remove_at(i)
+			continue
+		if bool(incoming.seeking) and player.alive:
+			var aim_point: Vector3 = player.global_position + player.linear_velocity * 0.16
+			var desired: Vector3 = (aim_point - position_now).normalized()
+			if desired.length_squared() > 0.1:
+				var angle: float = direction_now.angle_to(desired)
+				if angle > 0.0001:
+					var turn_fraction: float = clampf(float(incoming.turn_rate) * delta / angle, 0.0, 1.0)
+					direction_now = direction_now.slerp(desired, turn_fraction).normalized()
+		speed_now = minf(float(incoming.speed_max), speed_now + float(incoming.accel) * delta)
+		var new_position: Vector3 = position_now + direction_now * speed_now * delta
+		var detonated: bool = false
+		if player.alive:
+			var player_point: Vector3 = Geometry3D.get_closest_point_to_segment(player.global_position, position_now, new_position)
+			var lethal_radius: float = player.collision_radius + 4.0
+			if player_point.distance_squared_to(player.global_position) <= lethal_radius * lethal_radius:
+				var outcome: Dictionary = player.apply_hit(float(incoming.hull_damage), float(incoming.shield_damage), incoming.family, position_now)
+				damage_flash = maxf(damage_flash, 0.9 if float(outcome.hull_damage) > 0.0 else 0.55)
+				_spawn_explosion(player_point, 1.15)
+				if audio != null:
+					audio.play("explosion", 1.05, -2.0)
+				detonated = true
+		if not detonated:
+			var rock: Dictionary = asteroid_field.segment_hit(position_now, new_position)
+			if not rock.is_empty():
+				_spawn_explosion(rock.position, 0.95)
+				if audio != null:
+					audio.play("explosion", 1.2, -5.0)
+				detonated = true
+		if detonated:
+			_free_node_if_valid(node)
+			_incoming_missiles.remove_at(i)
+			continue
+		incoming.position = new_position
+		incoming.direction = direction_now
+		incoming.speed = speed_now
+		node.global_position = new_position
+		_orient_node(node, direction_now)
 
 
 # ---------------------------------------------------------------------------

@@ -252,7 +252,7 @@ func _build_help_panel() -> void:
 	panel.add_child(box)
 	box.add_child(_label("K E S T R E L - I X   /   F L I G H T   M A N U A L", 12, CYAN, false, true))
 	box.add_child(_label("操控简报", 36, WHITE, true))
-	box.add_child(_label("鼠标不是直接摇杆。你把光标放在想去的方向，飞控就会带着机头追过去。", 17, Color("#d6e5ef")))
+	box.add_child(_label("鼠标既是指路也是炮口汇聚点：飞控追光标，子弹也射向光标所在的世界点。", 17, Color("#d6e5ef")))
 	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.25)))
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -260,12 +260,16 @@ func _build_help_panel() -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
 	var rows: Array = [
-		["鼠标移动", "转向并决定压坡度方向"],
+		["鼠标移动", "机头追向光标；同时决定压坡度"],
 		["W / S", "加油门 / 收油门（滚轮微调）"],
 		["A / D", "左右横移喷口"],
-		["空格", "双联脉冲炮开火"],
+		["鼠标右键", "主炮开火（空格为辅助开火键）"],
+		["1 / 2 / 3 / 4", "切换炮组：光子 / 脉冲 / 粒子 / 快子"],
+		["5 / 6 / 7", "切换导弹：标枪 / 抹除者 EMP / 潜行者"],
 		["Shift", "加力冲刺，消耗蓝色加力槽"],
-		["Q", "发射追踪导弹，锁定当前目标"],
+		["Q", "发射当前导弹（各自独立库存）"],
+		["C", "投放反制，使来袭导弹丢失制导"],
+		["F / G", "护盾电池 / 纳米机器人（数量有限）"],
 		["Tab", "切换最近的掠夺者目标"],
 		["E", "在开普勒-7 中继站靠港 / 结算"],
 		["H", "打开或关闭本简报"],
@@ -280,7 +284,9 @@ func _build_help_panel() -> void:
 		description.custom_minimum_size = Vector2(580.0, 0.0)
 		grid.add_child(description)
 	box.add_child(_rule(Color(0.35, 0.7, 0.86, 0.18)))
-	var tip := _label("空格射击的方向是机头准星，不是鼠标光标。把机头压到琥珀色提前量标记上再开火。", 15, MUTED)
+	var tip := _label("光标就是炮口汇聚点：把光标压到琥珀色提前量标记（变绿）再按右键。先看目标盾型，PULSE 只破盾，破盾后换高船体伤害的炮收尾。", 15, MUTED)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.custom_minimum_size = Vector2(736.0, 0.0)
 	box.add_child(tip)
 	var close_button := _button("明白，返回   [ H ]", true, 736.0, 48.0)
 	close_button.pressed.connect(func() -> void: _hide_help())
@@ -338,7 +344,7 @@ func _fill_result(victory: bool) -> void:
 		_result_title.text = "信号丢失"
 		_result_title.add_theme_color_override("font_color", RED)
 		_result_subtitle.text = "KESTREL-IX 的信标在碎石带内熄灭。中继站没有收到你的靠港信号。"
-		_result_note.text = "提示：先打掉护盾较薄的掠袭者，利用加力脱离交叉火力，再回头咬住落单目标。"
+		_result_note.text = "提示：先看目标盾型，用 1–4 换炮；脉冲破盾，再用高船体伤害的炮收尾。护盾离线时按 F 电池可立即上线，船体低按 G 纳米机器人。"
 		_result_retry.text = "重新出击   [ R ]"
 	var accuracy: float = 0.0
 	if int(stats.get("shots_fired", 0)) > 0:

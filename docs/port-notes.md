@@ -63,7 +63,7 @@
 
 上游只是飞行示例，因此下面全是本项目新增：
 
-- 瞄准与武器：双联脉冲炮、武器电容、提前量 `CombatMath.lead_position`、追踪导弹、目标循环。
+- 战斗（v1.1.0 已按 Freelancer 2003 系统结构重做，详见 [combat-design.md](combat-design.md)）：光标即炮口汇聚点、手动提前量、右键开火、1–4 四炮组、三盾 ±20% 克制、真实武器电容、护盾离线/重启、护盾电池/纳米机器人、5–7 三类导弹、C 反制、活敌机的来袭导弹、按槽位不同的敌机盾/炮配装。飞控/镜头/50Hz 刚体不是这一层，保持 v1.0.1 冻结。
 - 掠夺者 AI：径向槽位绕飞、追点 Slerp、310 m 内点射、伤害与击毁信号。
 - 合同闭环：5 目标（4 普通 + 1 头目）、打捞核心、信用点、结算与失败/重开。
 - HUD / 菜单 / 中文简报：完全矢量绘制；字体取系统 `Microsoft YaHei UI` / `Bahnschrift`，不打包微软字体文件。
@@ -73,12 +73,13 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。当前结果：单元 + 场景 **80 项全过**；新物理下自动通关 `victory`，5/5 击毁，约 36 秒航时，护盾 64 / 船体 100。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v1.1.0 当前结果：单元 + 场景 **143 项全过**；自动通关 `victory`，5/5 击毁，8880 CR，shots 342 / hits 250 / accuracy 73.1%，35.1 秒航时，反制1 / 护盾电池1 / 纳米机器人0。
+- 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、靠港补满、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
 - 仅支持键鼠；未做手柄映射。中文依赖系统字体回退，非 Windows 平台如缺字体需要换成自己的字体资源。
 - 上游许可证的 “not sold on Unity Asset Store” 条款已保留在 `THIRD_PARTY_NOTICES.md`。本项目未打包任何上游二进制资产。
-- 最终使用 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；它的 `editor_data\export_templates\4.7.2.stable` 自带 Windows 模板。`build/STARFALL.exe` 用这个 console exe 导出，实际启动后以 0 退出并产出 `--capture-mode=title` 截图；没有再把 4.6 模板的产物当作交付物。
+- 最终使用 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；它的 `editor_data\export_templates\4.7.2.stable` 自带 Windows 模板。`build/STARFALL.exe` 用这个 console exe 导出，实际启动后以 0 退出并产出 `--capture-mode=combat` 截图；没有再把 4.6 模板的产物当作交付物。
 - 导出 exe 在重定向 stdio 跑自动截图时仍会打几条 `user://logs` / 根证书读取告警（无视觉或玩法影响，退出码 0、截图成功），通过资源管理器双击没有控制台窗口。源工程和自动测试没有这些告警。
 - 流程教训来自 `godot-game-dev` SKILL（原名 `godot-procedural-arpg`）：别用没有超时的直连管道；引擎参数和游戏参数必须分清 `--` 边界；每次改动补“import/解析日志干净 + 全量自动测试 + 截图实际看”三套证据，并先确认目标 Godot 版本。
 - 手感回归指标已固化在测试里：力/力矩/50 Hz/稳态速度/角速度/旧版阻尼因子/横移轴平滑；真实 RigidBody3D 4 秒满油门实测约 99.4 m/s、1 秒滑行后约 14.0 m/s；相机 look-ahead 的两个方向用屏幕投影实测。
@@ -92,3 +93,16 @@
 - 修复：打开 `physics/common/physics_interpolation=true`。`FlightCameraRig` 的 `_process` 从 `ship.get_global_transform_interpolated().origin/basis` 取和渲染器同一份插值姿态；相机 rig 自己标 `PHYSICS_INTERPOLATION_MODE_OFF`，避免二次插值。`EngineTrails` 同样采样这个插值变换。
 - 由 `_process` 驱动的转子、拾取物、爆炸 blob 都标 OFF；机体微振动从 `_process` 挪到 `_physics_process`，跟随身体一起被插值。子弹、导弹、敌机是在 `_physics_process`/物理步移动，自动享受插值。
 - 回归测量：修复后同一 60/50 环境下横移 42 帧，飞船屏幕 x 二阶差分最大 **0.187 px**（阈值 1.5 px；未修时几十 px）。该断言固化在 `tests/run_tests.gd`，并由 `run_tests.ps1` 以 `--fixed-fps 60` 运行，防止以后把 `get_global_transform_interpolated()` 或物理插值开关弄丢。
+
+## 战斗对齐（v1.1.0）
+
+详见独立设计文档 [combat-design.md](combat-design.md)。关键结论：
+
+- 原版《Freelancer》的核心是**鼠标光标即炮口汇聚点**，不是机头准星自动提前量。v1.1.0 删除了“选中目标在机头前时自动 lead”的旧逻辑；每个炮口朝光标射线在目标平面上的世界点汇聚，HUD 的琥珀菱形只是按当前炮速算出的信息标记，压上去才变绿。离轴目标也能打（实测 24°，超过旧自动提前量 ±22° 锥）。
+- 武器只是结构照原作：四炮组（PHOTON/PULSE/PARTICLE/TACHYON）的射速、船体/护盾伤害、耗电、弹速、射程分开；PULSE 是16盾/1船体的破盾炮，三盾对盾伤害 ±20%（1.2 / 0.8 / 1.0，原始 weaponmoddb 的 ±20% 结构）。数值是为了 100 刻度短任务归一化的本作数据，不是原版原始整数。
+- 电容不再是摆设：双联 PULSE 毛耗32/s、回充16/s，满100连续开火约6.25s打空并停止，回充后恢复；换炮不重置。旧数据耗17.4/s回18/s几乎无限。
+- 护盾在线持续回充3.2/s；打空后离线8s才重启（短任务压缩，原作经典值45s）；F护盾电池立即+55并上线，每趟5枚；G纳米机器人+35船体，每趟5枚；靠港补满。
+- 导弹三家族：Javelin 标准（有限追踪/高船伤/6枚）、Eraser EMP（破盾/3枚）、Stalker 追踪（高追踪高速低伤害/4枚）；独立库存、Q发射、5/6/7选择、C反制（使260m内来袭导弹丢失制导，4枚）。活敌机约22s间隔发射来袭导弹；测试与bot都实际使用C。
+- 敌机按槽位有不同盾型/炮族：三个盾族、三个炮族全部覆盖；普通船体180，盾90/125/90（正电子/引力/分子），头目分子盾170/船体450。首轮过脆（12.7s清场），调耐久后 bot 35.1s通关，反制1/电池1实际进入战斗。
+- HUD：右上当前炮与基础数值、当前导弹/三弹库存/反制/航时；左下盾型/离线倒计时/船体/电容/加力/F-G计数；目标框盾型、弱点、容量；帮助14行新键位。已拍 1440×900 七图逐张看过。
+- 未做（P2，不冒充原作）：商店/换船/挂点装卸、1–10级武器分组同时开火、炮塔视角、engine-kill/巡航/漂移、货舱/牵引/装备掉落、派系声望/剧情链。飞控/相机/50Hz 刚体未动。

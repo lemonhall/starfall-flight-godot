@@ -4,7 +4,7 @@ extends Node3D
 ## slerps its nose toward an intercept point, and fires short bursts through
 ## signals. Collision checks stay in Game so both sides share one damage path.
 
-signal fired(muzzle_position: Vector3, direction: Vector3, damage: float, is_ace: bool)
+signal fired(muzzle_position: Vector3, direction: Vector3, hull_damage: float, shield_damage: float, family: StringName, is_ace: bool)
 signal destroyed(raider: RaiderShip)
 signal damaged(raider: RaiderShip, amount: float)
 
@@ -20,6 +20,9 @@ var max_hull: float = 70.0
 var max_shield: float = 30.0
 var hull: float = 70.0
 var shield: float = 30.0
+var shield_type: StringName = CombatCatalog.POSITRON
+var shield_regen_rate: float = 0.8
+var weapon_family: StringName = CombatCatalog.PHOTON
 var kill_reward: int = 650
 var collision_radius: float = 4.5
 var velocity: Vector3 = Vector3.ZERO
@@ -30,6 +33,7 @@ var max_speed: float = 45.0
 var turn_rate: float = 1.16
 var fire_interval: float = 1.9
 var bolt_damage: float = 7.0
+var bolt_shield_damage: float = 7.7
 
 var visual: Node3D
 var _phase: float = 0.0
@@ -79,8 +83,11 @@ func configure_raider(index: int, ace: bool) -> void:
 	if ace:
 		display_name = "赤隼 · 头目"
 		callsign = "RDR-ACE"
-		max_hull = 160.0
-		max_shield = 50.0
+		shield_type = CombatCatalog.MOLECULAR
+		weapon_family = CombatCatalog.TACHYON
+		max_hull = 450.0
+		max_shield = 170.0
+		shield_regen_rate = 1.2
 		kill_reward = 1800
 		collision_radius = 6.6
 		orbit_radius = 122.0
@@ -91,10 +98,21 @@ func configure_raider(index: int, ace: bool) -> void:
 		bolt_damage = 6.0
 	else:
 		var names: Array[String] = ["恶犬", "红隼", "裂爪", "灰烬"]
+		var shields: Array[StringName] = [
+			CombatCatalog.POSITRON, CombatCatalog.GRAVITON,
+			CombatCatalog.MOLECULAR, CombatCatalog.POSITRON,
+		]
+		var families: Array[StringName] = [
+			CombatCatalog.PHOTON, CombatCatalog.PARTICLE,
+			CombatCatalog.TACHYON, CombatCatalog.PHOTON,
+		]
 		display_name = "掠夺者 · " + names[index % names.size()]
 		callsign = "RDR-%02d" % (index + 1)
-		max_hull = 70.0
-		max_shield = 30.0
+		shield_type = shields[index % shields.size()]
+		weapon_family = families[index % families.size()]
+		max_hull = 180.0
+		max_shield = float(CombatCatalog.SHIELDS[shield_type]["capacity"])
+		shield_regen_rate = float(CombatCatalog.SHIELDS[shield_type]["regen_rate"])
 		kill_reward = 650
 		collision_radius = 5.3
 		orbit_radius = 138.0 + float(index) * 17.0
@@ -103,6 +121,7 @@ func configure_raider(index: int, ace: bool) -> void:
 		turn_rate = 1.08 + float(index) * 0.025
 		fire_interval = 2.0 + float(index) * 0.12
 		bolt_damage = 4.5
+	bolt_shield_damage = bolt_damage * 1.1
 	hull = max_hull
 	shield = max_shield
 
@@ -170,6 +189,10 @@ func _physics_process(delta: float) -> void:
 	_since_damage += delta
 	_hit_flash = maxf(0.0, _hit_flash - delta * 4.5)
 	_fire_cooldown -= delta
+	# NPC shields recover at a deliberately low rate and do not reboot once
+	# collapsed, approximating Freelancer's negligible NPC shield regen.
+	if shield > 0.0 and shield < max_shield:
+		shield = minf(max_shield, shield + shield_regen_rate * delta)
 
 	var to_player: Vector3 = player.global_position - global_position
 	var distance_to_player: float = to_player.length()
@@ -245,7 +268,7 @@ func _fire_one() -> void:
 	# Small deterministic spread keeps a stationary player from being hit by
 	# every bolt without making the raiders harmless.
 	direction = (direction + global_basis.x * _rng.randf_range(-0.036, 0.036) + global_basis.y * _rng.randf_range(-0.028, 0.028)).normalized()
-	fired.emit(from, direction, bolt_damage, is_ace)
+	fired.emit(from, direction, bolt_damage, bolt_shield_damage, weapon_family, is_ace)
 
 
 func _update_shield_shell(_delta: float) -> void:
@@ -293,6 +316,49 @@ func take_damage(amount: float, source_position: Vector3 = Vector3.ZERO) -> floa
 		visible = false
 		destroyed.emit(self)
 	return amount
+
+
+## Typed hit: while the shield is online its family modifies SHIELD damage;
+## hull damage is separate and only applies after the shield is down.
+func take_hit(
+		hull_damage: float,
+		shield_damage: float,
+		weapon_family: StringName,
+		source_position: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	var outcome: Dictionary = {
+		"shield_damage": 0.0,
+		"hull_damage": 0.0,
+		"shield_broken": false,
+		"killed": false,
+	}
+	if not alive or (hull_damage <= 0.0 and shield_damage <= 0.0):
+		return outcome
+	_hit_flash = 1.0
+	if shield > 0.0:
+		var multiplier: float = CombatCatalog.shield_multiplier(weapon_family, shield_type)
+		var incoming: float = maxf(0.0, shield_damage * multiplier)
+		var absorbed: float = minf(shield, incoming)
+		shield -= absorbed
+		outcome.shield_damage = absorbed
+		if shield <= 0.0:
+			shield = 0.0
+			outcome.shield_broken = true
+	else:
+		var dealt: float = minf(hull, maxf(0.0, hull_damage))
+		hull = maxf(0.0, hull - dealt)
+		outcome.hull_damage = dealt
+	_since_damage = 0.0
+	var total_reported: float = float(outcome.shield_damage) + float(outcome.hull_damage)
+	damaged.emit(self, total_reported)
+	if hull <= 0.0:
+		alive = false
+		active = false
+		_burst_left = 0
+		visible = false
+		outcome.killed = true
+		destroyed.emit(self)
+	return outcome
 
 
 func get_forward() -> Vector3:

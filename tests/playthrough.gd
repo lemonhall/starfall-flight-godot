@@ -33,7 +33,13 @@ func _run() -> void:
 		if target == null:
 			break
 		var player_pos: Vector3 = _player.global_position
-		var lead: Vector3 = CombatMath.lead_position(player_pos, target.global_position, target.velocity, _game.PLAYER_BOLT_SPEED)
+		# Use the real switchable gun groups: strip shields with PULSE, finish
+		# hull with TACHYON, fall back to cheaper guns when the capacitor is low.
+		var wanted_slot: int = _choose_weapon_slot(target)
+		if player_selected_weapon() != CombatCatalog.WEAPON_ORDER[wanted_slot]:
+			_game.call("_select_weapon_slot", wanted_slot)
+		var active_spec: Dictionary = _player.active_weapon()
+		var lead: Vector3 = CombatMath.lead_position(player_pos, target.global_position, target.velocity, float(active_spec["speed"]))
 		var mouse: Vector2 = center
 		if not _player.camera.is_position_behind(lead):
 			mouse = _player.camera.unproject_position(lead)
@@ -58,6 +64,16 @@ func _run() -> void:
 		_player.set_control_override(mouse, throttle_axis, 0.0, 0.0, false)
 		_game.set("_capture_auto_fire", true)
 		_hud_mouse(mouse)
+		# Consumables are real limited inputs: shield battery when the shield
+		# collapses, nanobot when hull is hurt, countermeasure for incoming.
+		if not _player.shield_online and _player.shield_batteries > 0 and _player.hull < 70.0:
+			_game.call("_use_shield_battery")
+		if _player.hull < 48.0 and _player.nanobots > 0:
+			_game.call("_use_nanobot")
+		var incoming: Array = _game.get("_incoming_missiles")
+		if not incoming.is_empty() and int(_game.get("countermeasures")) > 0:
+			if _player.global_position.distance_to(incoming[0].position) <= 260.0:
+				_game.call("_use_countermeasure")
 		await physics_frame
 		if _frames % 100 == 0:
 			var to_target: Vector3 = target.global_position - _player.global_position
@@ -100,10 +116,10 @@ func _run() -> void:
 	else:
 		result = String(_game.get("state"))
 	var stats: Dictionary = _game.call("get_result_stats")
-	print("PLAYTHROUGH_RESULT state=%s kills=%d/%d credits=%d shots=%d hits=%d accuracy=%.1f%% time=%.1fs wall_frames=%d" % [
+	print("PLAYTHROUGH_RESULT state=%s kills=%d/%d credits=%d shots=%d hits=%d accuracy=%.1f%% time=%.1fs wall_frames=%d countermeasures=%d batteries=%d nanobots=%d" % [
 		result, int(stats.kills), int(stats.kill_goal), int(stats.credits), int(stats.shots_fired),
 		int(stats.shots_hit), 100.0 * float(stats.shots_hit) / float(maxi(1, int(stats.shots_fired))),
-		float(stats.mission_time), _frames
+		float(stats.mission_time), _frames, int(stats.countermeasures_used), int(stats.shield_batteries_used), int(stats.nanobots_used)
 	])
 	quit(0 if result == "victory" else 1)
 
@@ -113,6 +129,21 @@ func _first_alive_raider() -> RaiderShip:
 		if enemy.alive:
 			return enemy
 	return null
+
+
+func player_selected_weapon() -> StringName:
+	return _player.selected_weapon
+
+
+func _choose_weapon_slot(target: RaiderShip) -> int:
+	if target.shield > 0.0:
+		if _player.weapon_energy >= 8.0:
+			return 1 # PULSE: shield buster, almost no hull damage
+	elif _player.weapon_energy >= 6.4:
+		return 3 # TACHYON: strongest hull damage of the four
+	elif _player.weapon_energy >= 4.8:
+		return 2 # PARTICLE
+	return 0 # PHOTON: cheap rapid-fire fallback
 
 
 func _hud_mouse(position_at: Vector2) -> void:
