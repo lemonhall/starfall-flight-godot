@@ -26,6 +26,7 @@ const SPAWN_POINTS: Array[Vector3] = [
 const SPAWN_PHASES: Array[float] = [0.4, 1.75, 2.95, 4.1, 5.35]
 const STATION_POSITION := Vector3(-155.0, 42.0, -125.0)
 const HELIOS_POSITION := Vector3(520.0, 95.0, -620.0)
+const JUMP_GATE_RADIUS: float = 140.0
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -38,10 +39,15 @@ var asteroid_field: AsteroidField
 var station: RelayStation
 var helios_station: RelayStation
 var stations: Array[RelayStation] = []
+var gates: Array[Dictionary] = []
+var current_system_id: String = "kepler"
+var travel_route: Array[String] = []
+var travel_destination_base_id: String = ""
 var camera_rig: FlightCameraRig
 var audio: AudioDirector
 var hud: GameHUD
 var base_menu: BaseMenu
+var star_map: StarMap
 
 var kills: int = 0
 var kill_goal: int = 5
@@ -104,6 +110,12 @@ var _capture_auto_fire: bool = false
 var _hud_mouse_override_active: bool = false
 var _hud_mouse_override: Vector2 = Vector2.ZERO
 var _capture_active: bool = false
+var _station_nodes: Dictionary = {}
+var _world_environment: WorldEnvironment
+var _sky_material: ShaderMaterial
+var _planet_material: ShaderMaterial
+var _sun_light: DirectionalLight3D
+var _map_return_state: String = "playing"
 
 
 func _ready() -> void:
@@ -175,6 +187,8 @@ func _build_environment() -> void:
 	environment.adjustment_saturation = 1.1
 	world_environment.environment = environment
 	add_child(world_environment)
+	_world_environment = world_environment
+	_sky_material = sky_material
 
 	var sun := DirectionalLight3D.new()
 	sun.name = "AmberSun"
@@ -185,6 +199,7 @@ func _build_environment() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.transform = Transform3D(Basis.looking_at(-SUN_DIRECTION, Vector3.UP), Vector3.ZERO)
 	add_child(sun)
+	_sun_light = sun
 
 	# A banded ice-giant fills the upper-right background. Everything is mesh
 	# and shader work; no backdrop texture is required.
@@ -205,6 +220,7 @@ func _build_environment() -> void:
 	planet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	planet.ignore_occlusion_culling = true
 	add_child(planet)
+	_planet_material = planet_material
 
 	var moon_mesh := SphereMesh.new()
 	moon_mesh.radius = 1.0
@@ -226,18 +242,74 @@ func _build_environment() -> void:
 	asteroid_field.field_seed = 4242
 	add_child(asteroid_field)
 
-	station = RelayStation.new()
-	station.name = "Kepler7RelayStation"
-	station.position = STATION_POSITION
-	station.rotation_degrees = Vector3(7.0, -13.0, 0.0)
-	add_child(station)
-	helios_station = RelayStation.new()
-	helios_station.name = "HeliosOutpost"
-	helios_station.position = HELIOS_POSITION
-	helios_station.rotation_degrees = Vector3(-11.0, 38.0, 14.0)
-	helios_station.scale = Vector3.ONE * 0.74
-	add_child(helios_station)
-	stations = [station, helios_station]
+	_load_system_nodes("kepler")
+
+
+func _load_system_nodes(system_id: String) -> void:
+	if not UniverseCatalog.SYSTEMS.has(system_id):
+		system_id = "kepler"
+	for old_station: RelayStation in stations:
+		if is_instance_valid(old_station):
+			remove_child(old_station)
+			old_station.queue_free()
+	for old_gate: Dictionary in gates:
+		var old_gate_node: Node = old_gate.get("node")
+		if old_gate_node is Node and is_instance_valid(old_gate_node):
+			(old_gate_node as Node).queue_free()
+	stations.clear()
+	gates.clear()
+	_station_nodes.clear()
+	current_system_id = system_id
+	_apply_system_visuals(system_id)
+	for base_id: String in UniverseCatalog.bases_in_system(system_id):
+		var spec: Dictionary = CareerCatalog.STATIONS[base_id]
+		var node := RelayStation.new()
+		node.name = "Base_" + base_id
+		node.position = spec.get("position", Vector3.ZERO)
+		node.rotation_degrees = spec.get("rotation", Vector3.ZERO)
+		node.scale = Vector3.ONE * float(spec.get("scale", 0.8))
+		add_child(node)
+		_station_nodes[base_id] = node
+		stations.append(node)
+	station = _station_nodes.get("kepler7") as RelayStation
+	if station == null and not stations.is_empty():
+		station = stations[0]
+	helios_station = _station_nodes.get("helios") as RelayStation
+	var gate_specs: Array[Dictionary] = UniverseCatalog.gates_for_system(system_id)
+	for index: int in gate_specs.size():
+		var gate_spec: Dictionary = gate_specs[index]
+		var new_gate := JumpGate.new()
+		new_gate.name = "JumpGate_" + String(gate_spec["target_system_id"])
+		new_gate.target_system_id = String(gate_spec["target_system_id"])
+		new_gate.gate_index = index
+		new_gate.position = gate_spec["position"]
+		new_gate.rotation_degrees = gate_spec["rotation"]
+		add_child(new_gate)
+		gates.append({
+			"node": new_gate, "position": gate_spec["position"],
+			"target_system_id": String(gate_spec["target_system_id"]),
+		})
+
+
+func _ensure_system(system_id: String) -> void:
+	if system_id == current_system_id and not stations.is_empty():
+		return
+	_load_system_nodes(system_id)
+
+
+func _apply_system_visuals(system_id: String) -> void:
+	var spec: Dictionary = UniverseCatalog.SYSTEMS.get(system_id, UniverseCatalog.SYSTEMS["kepler"])
+	if _sky_material != null:
+		_sky_material.set_shader_parameter("deep_space", Color(String(spec.get("sky_deep", "#071126"))))
+		_sky_material.set_shader_parameter("zenith_space", Color(String(spec.get("sky_zenith", "#0e1f3d"))))
+		_sky_material.set_shader_parameter("nebula_teal", Color(String(spec.get("nebula_teal", "#176b85"))))
+		_sky_material.set_shader_parameter("nebula_violet", Color(String(spec.get("nebula_violet", "#59398c"))))
+	if _planet_material != null:
+		_planet_material.set_shader_parameter("color_low", Color(String(spec.get("planet_low", "#0b2148"))))
+		_planet_material.set_shader_parameter("color_high", Color(String(spec.get("planet_high", "#4e7eac"))))
+		_planet_material.set_shader_parameter("atmo_color", Color(String(spec.get("planet_atmo", "#47a8ff"))))
+	if _sun_light != null:
+		_sun_light.light_color = Color(String(spec.get("sun_color", "#ffe0b8")))
 
 
 func _build_actors() -> void:
@@ -288,6 +360,10 @@ func _add_audio_and_hud() -> void:
 	base_menu.name = "BaseServices"
 	base_menu.game = self
 	add_child(base_menu)
+	star_map = StarMap.new()
+	star_map.name = "StarMap"
+	star_map.game = self
+	add_child(star_map)
 
 
 # ---------------------------------------------------------------------------
@@ -296,6 +372,10 @@ func _add_audio_and_hud() -> void:
 
 
 func _enter_title() -> void:
+	if star_map != null:
+		star_map.close()
+	_map_return_state = "title"
+	_ensure_system("kepler")
 	state = "title"
 	help_open = false
 	_clear_transients()
@@ -330,6 +410,10 @@ func start_new_career(_from_title: bool = false) -> void:
 	_capture_auto_fire = false
 	_hud_mouse_override_active = false
 	_clear_transients()
+	current_system_id = "kepler"
+	travel_route.clear()
+	travel_destination_base_id = ""
+	_ensure_system("kepler")
 	credits = START_CREDITS
 	cargo = {}
 	ship_id = "kestrel"
@@ -453,6 +537,9 @@ func continue_after_result() -> void:
 func _enter_base(station_id: String) -> void:
 	if not CareerCatalog.STATIONS.has(station_id):
 		station_id = "kepler7"
+	_ensure_system(CareerCatalog.system_id_for_station(station_id))
+	travel_route.clear()
+	travel_destination_base_id = ""
 	docked_station_id = station_id
 	last_station_id = station_id
 	nav_station_id = station_id
@@ -492,15 +579,239 @@ func leave_base() -> void:
 
 
 func _cycle_nav_station() -> void:
-	var index: int = CareerCatalog.STATION_ORDER.find(nav_station_id)
-	nav_station_id = CareerCatalog.STATION_ORDER[(index + 1) % CareerCatalog.STATION_ORDER.size()]
+	if travel_route.size() > 1:
+		travel_route.clear()
+		travel_destination_base_id = ""
+		_add_notice("航线已取消  //  切换为星系内导航", COLOR_AMBER, 2.0)
+	var system_bases: Array[String] = UniverseCatalog.bases_in_system(current_system_id)
+	if system_bases.is_empty():
+		return
+	var index: int = system_bases.find(nav_station_id)
+	nav_station_id = system_bases[(index + 1) % system_bases.size()]
 	_add_notice("导航点  //  %s" % CareerCatalog.station_title(nav_station_id), COLOR_CYAN, 2.0)
 	if audio != null:
 		audio.play("ui", 1.2, -9.0)
 
 
 func get_station_by_id(station_id: String) -> RelayStation:
-	return station if station_id == "kepler7" else helios_station
+	return _station_nodes.get(station_id) as RelayStation
+
+
+func get_current_bases() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for base_id: String in UniverseCatalog.bases_in_system(current_system_id):
+		var station_node: RelayStation = get_station_by_id(base_id)
+		if station_node != null and is_instance_valid(station_node):
+			result.append({"id": base_id, "node": station_node, "spec": CareerCatalog.STATIONS[base_id]})
+	return result
+
+
+func _nearest_station_in_range() -> Dictionary:
+	if player == null:
+		return {}
+	var best: RelayStation = null
+	var best_distance: float = RelayStation.DOCK_RADIUS + 0.01
+	var best_id: String = ""
+	for entry: Dictionary in get_current_bases():
+		var station_node: RelayStation = entry.node
+		var distance: float = player.global_position.distance_to(station_node.global_position)
+		if distance <= best_distance:
+			best_distance = distance
+			best = station_node
+			best_id = String(entry.id)
+	return {} if best == null else {"id": best_id, "node": best, "distance": best_distance}
+
+
+func _find_gate_to(target_system_id: String) -> Dictionary:
+	for gate_info: Dictionary in gates:
+		if String(gate_info.target_system_id) == target_system_id:
+			return gate_info
+	return {}
+
+
+func _gate_in_range() -> Dictionary:
+	if player == null:
+		return {}
+	for gate_info: Dictionary in gates:
+		if player.global_position.distance_to(gate_info.position) <= JUMP_GATE_RADIUS:
+			return gate_info
+	return {}
+
+
+func plan_route_to_system(target_system_id: String, destination_base_id: String = "") -> bool:
+	if not UniverseCatalog.SYSTEMS.has(target_system_id):
+		return false
+	if not destination_base_id.is_empty():
+		if not CareerCatalog.STATIONS.has(destination_base_id) or String(CareerCatalog.STATIONS[destination_base_id]["system_id"]) != target_system_id:
+			destination_base_id = ""
+	if target_system_id == current_system_id:
+		travel_route.clear()
+		travel_destination_base_id = ""
+		if not destination_base_id.is_empty():
+			nav_station_id = destination_base_id
+		_add_notice("星图导航  //  %s" % CareerCatalog.station_title(nav_station_id), COLOR_CYAN, 2.4)
+		return true
+	var path: Array[String] = UniverseCatalog.find_route(current_system_id, target_system_id)
+	if path.is_empty():
+		return false
+	travel_route = path
+	travel_destination_base_id = destination_base_id
+	_add_notice("航线已规划  //  %s" % get_route_summary(), COLOR_CYAN, 4.0)
+	if audio != null:
+		audio.play("ui", 1.0, -8.0)
+	return true
+
+
+func get_route_summary() -> String:
+	if travel_route.size() > 1:
+		var parts: Array[String] = []
+		for system_id: String in travel_route:
+			parts.append(CareerCatalog.system_title(system_id))
+		return "%s  ·  %d 次跃迁" % [" → ".join(PackedStringArray(parts)), travel_route.size() - 1]
+	if not travel_route.is_empty() and travel_route[0] == current_system_id and not travel_destination_base_id.is_empty():
+		return "目的地 // %s" % CareerCatalog.station_title(travel_destination_base_id)
+	return "未规划跨星域航线"
+
+
+func get_nav_target_info() -> Dictionary:
+	if travel_route.size() > 1:
+		var next_system: String = travel_route[1]
+		var gate_info: Dictionary = _find_gate_to(next_system)
+		if not gate_info.is_empty():
+			return {
+				"kind": "gate", "id": next_system, "position": gate_info.position,
+				"title": "跳跃门 → %s" % CareerCatalog.system_title(next_system),
+				"system_title": CareerCatalog.system_title(next_system),
+			}
+	var base_id: String = nav_station_id
+	if not CareerCatalog.STATIONS.has(base_id) or String(CareerCatalog.STATIONS[base_id]["system_id"]) != current_system_id:
+		var system_bases: Array[String] = UniverseCatalog.bases_in_system(current_system_id)
+		base_id = system_bases[0] if not system_bases.is_empty() else "kepler7"
+		nav_station_id = base_id
+	var node: RelayStation = get_station_by_id(base_id)
+	return {
+		"kind": "base", "id": base_id,
+		"position": node.global_position if node != null else Vector3.ZERO,
+		"title": CareerCatalog.station_title(base_id), "system_title": CareerCatalog.system_title(current_system_id),
+	}
+
+
+func get_nav_short_text() -> String:
+	var info: Dictionary = get_nav_target_info()
+	if String(info.kind) == "gate":
+		return "→ " + String(info.system_title)
+	return String(info.title)
+
+
+func request_jump() -> bool:
+	if state != "playing" or player == null or not player.alive:
+		return false
+	if not active_mission.is_empty():
+		_add_notice("合同进行中  //  先回签发基地交付或放弃合同，才能使用跳跃门", COLOR_AMBER, 3.2)
+		if audio != null:
+			audio.play("ui", 0.6, -5.0)
+		return false
+	var gate_info: Dictionary = _gate_in_range()
+	if gate_info.is_empty():
+		_add_notice("跳跃门超出范围  //  进入 140m 门圈后按 E", COLOR_AMBER, 2.4)
+		return false
+	return _perform_jump(gate_info)
+
+
+func _perform_jump(gate_info: Dictionary) -> bool:
+	var target_system: String = String(gate_info.target_system_id)
+	if not UniverseCatalog.SYSTEMS.has(target_system):
+		return false
+	var previous_system: String = current_system_id
+	if travel_route.size() >= 2 and travel_route[0] == previous_system and travel_route[1] == target_system:
+		travel_route.pop_front()
+	else:
+		travel_route.clear()
+		travel_destination_base_id = ""
+	_clear_transients()
+	target = null
+	kills = 0
+	kill_goal = 0
+	_objective_return_announced = false
+	_load_system_nodes(target_system)
+	var entry_gate: Dictionary = _find_gate_to(previous_system)
+	var spawn_position: Vector3 = Vector3.ZERO
+	if not entry_gate.is_empty():
+		var gate_position: Vector3 = entry_gate.position
+		spawn_position = gate_position - gate_position.normalized() * 230.0
+	player.prepare_sortie(Transform3D(Basis.IDENTITY, spawn_position))
+	camera_rig.active = true
+	camera_rig.snap()
+	_set_mouse_captured()
+	var arrived_destination: String = travel_destination_base_id
+	if travel_route.size() <= 1:
+		var system_bases: Array[String] = UniverseCatalog.bases_in_system(target_system)
+		if not arrived_destination.is_empty() and system_bases.has(arrived_destination):
+			nav_station_id = arrived_destination
+		elif not system_bases.is_empty():
+			nav_station_id = system_bases[0]
+		travel_route.clear()
+		travel_destination_base_id = ""
+	_add_notice("跃迁完成  //  抵达 %s  ·  导航 %s" % [
+		CareerCatalog.system_title(target_system), CareerCatalog.station_title(nav_station_id),
+	], COLOR_CYAN, 4.0)
+	if audio != null:
+		audio.play("dock", 0.7, -8.0)
+	return true
+
+
+func interact() -> void:
+	if state != "playing":
+		return
+	if not _nearest_station_in_range().is_empty():
+		request_dock()
+		return
+	if not _gate_in_range().is_empty():
+		request_jump()
+		return
+	_add_notice("距离太远  //  E 在基地 92m 内靠港，在跳跃门 140m 内跃迁", COLOR_AMBER, 2.4)
+	if audio != null:
+		audio.play("ui", 0.6, -5.0)
+
+
+func open_star_map() -> void:
+	if star_map == null or star_map.visible:
+		return
+	if state != "playing" and state != "docked":
+		return
+	_map_return_state = state
+	if state == "playing":
+		player.set_controls_active(false)
+		camera_rig.active = false
+	elif state == "docked" and base_menu != null:
+		base_menu.visible = false
+	state = "star_map"
+	_capture_auto_fire = false
+	_set_mouse_visible()
+	star_map.open()
+	if audio != null:
+		audio.play("ui", 0.85, -8.0)
+
+
+func close_star_map() -> void:
+	if state != "star_map":
+		return
+	star_map.close()
+	var return_state: String = _map_return_state
+	if return_state == "docked":
+		state = "docked"
+		if base_menu != null:
+			base_menu.open(docked_station_id)
+		_set_mouse_visible()
+	elif return_state == "playing":
+		state = "playing"
+		camera_rig.active = true
+		camera_rig.set_forced_mouse(false)
+		camera_rig.snap()
+		player.set_controls_active(true)
+		_set_mouse_captured()
+	else:
+		_enter_title()
 
 
 func go_to_title() -> void:
@@ -662,11 +973,17 @@ func request_dock() -> bool:
 			best_distance = d
 			dock_station = candidate
 	if dock_station == null:
-		_add_notice("距离太远  //  靠近 Kepler-7 或 Helios 基地", COLOR_AMBER, 2.4)
+		_add_notice("距离太远  //  靠近当前星域内任一基地的 92m 靠港圈", COLOR_AMBER, 2.4)
 		if audio != null:
 			audio.play("ui", 0.6, -5.0)
 		return false
-	var station_id: String = "kepler7" if dock_station == station else "helios"
+	var station_id: String = ""
+	for base_id: String in _station_nodes.keys():
+		if _station_nodes[base_id] == dock_station:
+			station_id = base_id
+			break
+	if station_id.is_empty():
+		return false
 	docked_station_id = station_id
 	last_station_id = station_id
 	nav_station_id = station_id
@@ -1052,6 +1369,7 @@ func save_career() -> bool:
 		"job_serial": job_serial,
 		"missions_completed": missions_completed,
 		"last_station_id": last_station_id,
+		"current_system_id": current_system_id,
 		"active_mission": active_mission.duplicate(true) if not active_mission.is_empty() else {},
 		"hull": player.hull,
 	}
@@ -1091,6 +1409,10 @@ func _load_career() -> bool:
 	last_station_id = String(data.get("last_station_id", "kepler7"))
 	if not CareerCatalog.STATIONS.has(last_station_id):
 		last_station_id = "kepler7"
+	current_system_id = CareerCatalog.system_id_for_station(last_station_id)
+	_ensure_system(current_system_id)
+	travel_route.clear()
+	travel_destination_base_id = ""
 	docked_station_id = last_station_id
 	nav_station_id = last_station_id
 	var saved_mission: Variant = data.get("active_mission", {})
@@ -1165,6 +1487,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cycle_nav_station()
 			elif key == KEY_B:
 				_tractor_loot()
+			elif key == KEY_M:
+				open_star_map()
 			elif key == KEY_Q:
 				_fire_missile()
 			elif key == KEY_C:
@@ -1178,10 +1502,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif key >= KEY_5 and key <= KEY_7:
 				_select_missile_slot(int(key - KEY_5))
 			elif key == KEY_E:
-				request_dock()
+				interact()
 		"docked":
 			if key == KEY_ESCAPE:
 				leave_base()
+				get_viewport().set_input_as_handled()
+			elif key == KEY_M:
+				open_star_map()
+				get_viewport().set_input_as_handled()
+		"star_map":
+			if key == KEY_M or key == KEY_ESCAPE:
+				close_star_map()
 				get_viewport().set_input_as_handled()
 		"paused":
 			if key == KEY_ESCAPE:
@@ -1907,10 +2238,13 @@ func _on_raider_destroyed(raider: RaiderShip) -> void:
 		dropped_item = mission_item
 		_add_notice("击毁 %s  //  掉落 %s · 按 B 牵引" % [raider.display_name, CareerCatalog.commodity_name(mission_item)], COLOR_AMBER, 4.2)
 	else:
-		var loot_pool: Array[String] = ["ship_parts", "medicine", "rations", "ship_parts", "light_arms", "luxury"]
+		var loot_pool: Array[String] = [
+			"ship_parts", "medicine", "rations", "industrial", "optronics", "mining_equipment",
+			"counterfeit", "tobacco", "hydrocarbons", "silver", "textiles", "engines", "light_arms", "luxury",
+		]
 		dropped_item = loot_pool[(int(mission_time * 7.0) + slot_index * 3) % loot_pool.size()]
 		if raider.is_ace:
-			dropped_item = "luxury"
+			dropped_item = "diamonds"
 			dropped_qty = 2
 		_add_notice("击毁 %s  //  掉落了 %s ×%d · 按 B 牵引" % [raider.display_name, CareerCatalog.commodity_name(dropped_item), dropped_qty], COLOR_AMBER, 3.8)
 	_spawn_pickup(raider.global_position, dropped_item, dropped_qty, raider.velocity * 0.25)
@@ -2236,6 +2570,37 @@ func _run_capture() -> void:
 			await _wait_process_frames(22)
 			hud.call("_show_help", "title")
 			await _wait_process_frames(8)
+		"starmap":
+			start_game(false)
+			await _wait_physics_frames(8)
+			open_star_map()
+			await _wait_process_frames(8)
+			plan_route_to_system("aurora", "aurora_resort")
+			star_map._select_system("aurora")
+			await _wait_process_frames(8)
+		"trade_wide":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("aurora_resort")
+			base_menu._set_tab("trade")
+			await _wait_process_frames(12)
+		"gate":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			leave_base()
+			await _wait_physics_frames(4)
+			plan_route_to_system("halcyon")
+			var meridian_gate: Dictionary = _find_gate_to("meridian")
+			var gate_pos: Vector3 = meridian_gate.position
+			player.global_transform = Transform3D(Basis.IDENTITY, gate_pos + Vector3(0, 0, 165))
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+			player.flight.throttle = 0.0
+			camera_rig.snap()
+			await _wait_process_frames(18)
 		_:
 			camera_rig.title_drift = true
 			await _wait_process_frames(50)

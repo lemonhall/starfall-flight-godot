@@ -16,18 +16,21 @@ static func _mirror_plate_pair(
 	MeshKit.part(root, node_name + "L", MeshKit.plate(MeshKit.mirrored_x(right_outline), thickness, y_offset), mat)
 
 
-static func build_player_ship() -> Node3D:
+static func build_player_ship(ship_id: String = "kestrel") -> Node3D:
 	var root := Node3D.new()
 	root.name = "ShipVisual"
-	var hull := MeshKit.material(Color("#7a8ca4"), 0.8, 0.28)
-	var hull_light := MeshKit.material(Color("#a9bbce"), 0.72, 0.3)
-	var hull_dark := MeshKit.material(Color("#24344a"), 0.72, 0.36)
+	var frame: Dictionary = CareerCatalog.ship(ship_id)
+	var hull := MeshKit.material(Color(String(frame.get("hull_color", "#7a8ca4"))), 0.8, 0.28)
+	var hull_light := MeshKit.material(Color(String(frame.get("hull_light_color", "#a9bbce"))), 0.72, 0.3)
+	var hull_dark := MeshKit.material(Color(String(frame.get("hull_dark_color", "#24344a"))), 0.72, 0.36)
 	var dark_metal := MeshKit.material(Color("#111924"), 0.86, 0.26)
-	var accent := MeshKit.material(Color("#e18345"), 0.52, 0.34, Color("#ff8b3d"), 0.45)
+	var accent_color: Color = Color(String(frame.get("accent_color", "#e18345")))
+	var accent := MeshKit.material(accent_color, 0.52, 0.34, accent_color.lightened(0.16), 0.45)
 	var canopy := MeshKit.material(Color("#061c2c"), 0.72, 0.06, Color("#2ab8e5"), 0.32)
 	var gunmetal := MeshKit.material(Color("#334659"), 0.9, 0.22)
 	var glass_rim := MeshKit.material(Color("#48d8ff"), 0.35, 0.25, Color("#39d7ff"), 2.4)
-	var engine_core := MeshKit.glow_material(Color("#3ad7ff"), 10.0)
+	var engine_color: Color = Color(String(frame.get("engine_color", "#3ad7ff")))
+	var engine_core := MeshKit.glow_material(engine_color, 10.0)
 	var wake_mat := MeshKit.additive(Color(0.18, 0.63, 1.0, 0.5))
 	var red_light := MeshKit.glow_material(Color("#ff4d42"), 4.0)
 	var green_light := MeshKit.glow_material(Color("#61ffb0"), 3.5)
@@ -117,11 +120,12 @@ static func build_player_ship() -> Node3D:
 	var engine_light := OmniLight3D.new()
 	engine_light.name = "EngineLight"
 	engine_light.position = Vector3(0, 0.1, 5.4)
-	engine_light.light_color = Color("#35c8ff")
+	engine_light.light_color = engine_color
 	engine_light.light_energy = 3.2
 	engine_light.omni_range = 13.0
 	engine_light.omni_attenuation = 1.6
 	root.add_child(engine_light)
+	root.scale = frame.get("visual_scale", Vector3.ONE)
 	return root
 
 

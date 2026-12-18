@@ -40,6 +40,8 @@ var max_shield: float = MAX_SHIELD
 var max_weapon_energy: float = MAX_WEAPON_ENERGY
 var shield_regen_rate: float = SHIELD_REGEN_RATE
 var power_regen_rate: float = CombatCatalog.POWER_REGEN
+var speed_scale: float = 1.0
+var handling_scale: float = 1.0
 var velocity: Vector3:
 	get:
 		return linear_velocity
@@ -56,6 +58,7 @@ var _wake_nodes: Array[MeshInstance3D] = []
 var _glow_nodes: Array[MeshInstance3D] = []
 var _engine_light: OmniLight3D
 var _visual_intensity: float = 0.7
+var _visual_ship_id: String = "kestrel"
 
 # Deterministic input hook used by headless tests and scripted screenshots.
 var _override_active: bool = false
@@ -83,7 +86,7 @@ func _ready() -> void:
 	collision_mask = 0
 	collision_radius = COLLISION_RADIUS
 	continuous_cd = false
-	visual = ShipBuilder.build_player_ship()
+	visual = ShipBuilder.build_player_ship(_visual_ship_id)
 	add_child(visual)
 	_glow_material = visual.get_meta("engine_core_material")
 	_wake_material = visual.get_meta("wake_material")
@@ -143,12 +146,12 @@ func _physics_process(delta: float) -> void:
 
 	var boost_multiplier: float = BOOST_MULTIPLIER if afterburning else 1.0
 	var local_force: Vector3 = ShipDynamics.local_force(flight.strafe, flight.throttle, boost_multiplier)
-	apply_central_force(global_basis * local_force * linear_factor)
+	apply_central_force(global_basis * local_force * linear_factor * speed_scale)
 
 	# Positive FlightModel inputs mean: nose up, nose right, right wing down.
 	# In Godot those rotations are +X, -Y, and -Z respectively.
 	var local_torque: Vector3 = ShipDynamics.local_torque(flight.pitch, flight.yaw, flight.roll)
-	apply_torque(global_basis * local_torque * angular_factor)
+	apply_torque(global_basis * local_torque * angular_factor * handling_scale)
 	_update_engine_visuals(delta, flight.throttle)
 
 
@@ -436,8 +439,31 @@ func apply_fit(fit: Dictionary, refill: bool = true) -> void:
 	max_weapon_energy = float(fit.get("power", MAX_WEAPON_ENERGY))
 	shield_regen_rate = SHIELD_REGEN_RATE + float(fit.get("shield_regen", 0.0))
 	power_regen_rate = CombatCatalog.POWER_REGEN + float(fit.get("power_regen", 0.0))
+	speed_scale = float(fit.get("speed_scale", 1.0))
+	handling_scale = float(fit.get("turn_scale", 1.0))
+	var desired_ship: String = String(fit.get("ship_id", _visual_ship_id))
+	if desired_ship != _visual_ship_id and visual != null:
+		_rebuild_visual(desired_ship)
 	if refill:
 		repair()
+
+
+func _rebuild_visual(new_ship_id: String) -> void:
+	if _trails != null:
+		_trails.clear()
+	_wake_nodes.clear()
+	_glow_nodes.clear()
+	if visual != null and is_instance_valid(visual):
+		visual.queue_free()
+	visual = ShipBuilder.build_player_ship(new_ship_id)
+	add_child(visual)
+	_visual_ship_id = new_ship_id
+	_glow_material = visual.get_meta("engine_core_material")
+	_wake_material = visual.get_meta("wake_material")
+	for side: String in ["L", "R"]:
+		_wake_nodes.append(visual.get_node("Wake" + side))
+		_glow_nodes.append(visual.get_node("EngineGlow" + side))
+	_engine_light = visual.get_node("EngineLight")
 
 
 func prepare_sortie(spawn_transform: Transform3D) -> void:

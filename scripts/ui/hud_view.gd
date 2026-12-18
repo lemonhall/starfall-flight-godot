@@ -56,7 +56,7 @@ func _draw() -> void:
 		if game.help_open:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.015, 0.03, 0.58))
 		return
-	if state == "docked":
+	if state == "docked" or state == "star_map":
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.004, 0.012, 0.026, 0.94))
 		return
 	if state == "paused" or state == "dead" or state == "victory":
@@ -122,13 +122,13 @@ func _draw_title_backdrop() -> void:
 	draw_rect(card_rect, Color(0.015, 0.035, 0.064, 0.66))
 	draw_rect(card_rect, Color(CYAN, 0.25), false, 1.0)
 	draw_line(card_rect.position + Vector2(0, 28), card_rect.position + Vector2(card_rect.size.x, 28), Color(CYAN, 0.22), 1.0)
-	_text(card_rect.position + Vector2(14, 20), "TRIAL FLIGHT MANIFEST", 11, CYAN, font_mono)
-	_text(card_rect.position + Vector2(14, 55), "01", 25, WHITE, font_display)
-	_text(card_rect.position + Vector2(55, 55), "中继站", 15, MUTED, font_ui)
-	_text(card_rect.position + Vector2(14, 87), "03", 25, AMBER, font_display)
-	_text(card_rect.position + Vector2(55, 87), "掠夺者", 15, MUTED, font_ui)
-	_text(card_rect.position + Vector2(14, 119), "∞", 25, CYAN, font_display)
-	_text(card_rect.position + Vector2(55, 119), "自由航向", 15, MUTED, font_ui)
+	_text(card_rect.position + Vector2(14, 20), "GALACTIC MANIFEST", 11, CYAN, font_mono)
+	_text(card_rect.position + Vector2(14, 55), "%02d" % UniverseCatalog.SYSTEM_ORDER.size(), 25, WHITE, font_display)
+	_text(card_rect.position + Vector2(55, 55), "星域", 15, MUTED, font_ui)
+	_text(card_rect.position + Vector2(14, 87), "%02d" % CareerCatalog.STATION_ORDER.size(), 25, AMBER, font_display)
+	_text(card_rect.position + Vector2(55, 87), "基地", 15, MUTED, font_ui)
+	_text(card_rect.position + Vector2(14, 119), "%02d" % CareerCatalog.SHIP_ORDER.size(), 25, CYAN, font_display)
+	_text(card_rect.position + Vector2(55, 119), "舰船", 15, MUTED, font_ui)
 
 	_text(Vector2(94, h - 38), "GODOT 4.7.2  //  PORTABLE FLIGHT PROTOTYPE  //  BUILD 1.0", 12, Color(CYAN_SOFT, 0.8), font_mono)
 	# Crosshair registration marks in the open space between title and card.
@@ -158,6 +158,7 @@ func _draw_hud(show_transit_prompt: bool = true) -> void:
 	_draw_player_status(player, w, h)
 	_draw_throttle(player, w, h)
 	_draw_station_marker(player, w, h)
+	_draw_gate_markers(player, w, h)
 	if show_transit_prompt:
 		_draw_dock_prompt(player, w, h)
 
@@ -252,7 +253,7 @@ func _draw_compass(player: PlayerShip, w: float) -> void:
 		return
 	flat_forward = flat_forward.normalized()
 	var flat_right: Vector3 = flat_forward.cross(Vector3.UP).normalized()
-	var station_offset: Vector3 = game.call("get_station_by_id", game.nav_station_id).global_position - player.global_position
+	var station_offset: Vector3 = game.call("get_nav_target_info").position - player.global_position
 	var station_bearing: float = rad_to_deg(atan2(station_offset.dot(flat_right), station_offset.dot(flat_forward)))
 	var station_x: float = cx + clampf(station_bearing, -54.0, 54.0) * pixels_per_degree
 	if absf(station_bearing) <= 54.0:
@@ -292,7 +293,7 @@ func _draw_credits(w: float) -> void:
 	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 	_text(Vector2(left, 210.0), "航时 %s · 货舱 %d/%d · T %s" % [
 		_format_time(float(game.mission_time)), int(game.call("cargo_used")), int(game.call("cargo_capacity")),
-		CareerCatalog.station_title(String(game.nav_station_id)),
+		String(game.call("get_nav_short_text")),
 	], 12, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 
 
@@ -512,7 +513,7 @@ func _draw_radar(player: PlayerShip, w: float, h: float) -> void:
 			draw_circle(center + local, dot_radius, Color(0.62, 0.72, 0.8, 0.34))
 
 	# Navigation-point station diamond.
-	var station_offset: Vector3 = game.call("get_station_by_id", game.nav_station_id).global_position - player.global_position
+	var station_offset: Vector3 = game.call("get_nav_target_info").position - player.global_position
 	var station_local := Vector2(station_offset.dot(right), -station_offset.dot(forward)) * scale
 	var station_clamped: bool = station_local.length() > radius - 8.0
 	if station_clamped:
@@ -620,13 +621,15 @@ func _draw_throttle(player: PlayerShip, w: float, h: float) -> void:
 func _draw_station_marker(player: PlayerShip, w: float, h: float) -> void:
 	var camera: Camera3D = player.camera
 	var pulse: float = 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.004)
-	for station_id: String in CareerCatalog.STATION_ORDER:
-		var station_node: RelayStation = game.call("get_station_by_id", station_id)
+	var nav_info: Dictionary = game.call("get_nav_target_info")
+	for entry: Dictionary in game.call("get_current_bases"):
+		var station_id: String = String(entry.id)
+		var station_node: RelayStation = entry.node
 		var station_pos: Vector3 = station_node.global_position
 		var distance: float = player.global_position.distance_to(station_pos)
 		if distance < 70.0:
 			continue
-		var selected: bool = station_id == String(game.nav_station_id)
+		var selected: bool = String(nav_info.kind) == "base" and station_id == String(nav_info.id)
 		var ready: bool = bool(game.call("is_mission_ready_at", station_id))
 		var color: Color = AMBER if ready else (CYAN if selected else Color(CYAN, 0.62))
 		var label: String = career_station_title(station_id)
@@ -642,6 +645,35 @@ func _draw_station_marker(player: PlayerShip, w: float, h: float) -> void:
 		if selected:
 			_text(Vector2(point.x - 110.0, point.y - 19.0), "◆ " + label, 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 220.0, true)
 			_text(Vector2(point.x - 80.0, point.y + 31.0), "%03d m" % int(roundf(distance)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 160.0, true)
+
+
+func _draw_gate_markers(player: PlayerShip, w: float, h: float) -> void:
+	var camera: Camera3D = player.camera
+	var nav_info: Dictionary = game.call("get_nav_target_info")
+	for gate_info: Dictionary in game.gates:
+		var target_system: String = String(gate_info.target_system_id)
+		var gate_pos: Vector3 = gate_info.position
+		var distance: float = player.global_position.distance_to(gate_pos)
+		var selected: bool = String(nav_info.kind) == "gate" and String(nav_info.id) == target_system
+		var color: Color = AMBER if selected else Color("#b58cff")
+		color.a = 0.95 if selected or distance < 900.0 else 0.5
+		if camera.is_position_behind(gate_pos):
+			if selected:
+				_draw_station_edge(gate_pos, color, distance, w, h, "JUMP → " + CareerCatalog.system_title(target_system))
+			continue
+		var point: Vector2 = camera.unproject_position(gate_pos)
+		if point.x < 36.0 or point.x > w - 36.0 or point.y < 150.0 or point.y > h - 145.0:
+			if selected:
+				_draw_station_edge(gate_pos, color, distance, w, h, "JUMP → " + CareerCatalog.system_title(target_system))
+			continue
+		draw_arc(point, 7.0, 0.0, TAU, 16, color, 2.0, true)
+		draw_line(point + Vector2(-11, 0), point + Vector2(-7, 0), color, 2.0, true)
+		draw_line(point + Vector2(7, 0), point + Vector2(11, 0), color, 2.0, true)
+		draw_line(point + Vector2(0, -11), point + Vector2(0, -7), color, 2.0, true)
+		draw_line(point + Vector2(0, 7), point + Vector2(0, 11), color, 2.0, true)
+		if selected:
+			_text(Vector2(point.x - 130.0, point.y - 22.0), "跃迁门 → " + CareerCatalog.system_title(target_system), 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 260.0, true)
+			_text(Vector2(point.x - 80.0, point.y + 27.0), "%03d m" % int(roundf(distance)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 160.0, true)
 
 
 func career_station_title(station_id: String) -> String:
@@ -667,21 +699,25 @@ func _draw_station_edge(world_position: Vector3, color: Color, distance: float, 
 func _draw_dock_prompt(player: PlayerShip, _w: float, h: float) -> void:
 	var in_zone: bool = false
 	var dock_id: String = ""
-	var dock_distance: float = 0.0
-	for station_id: String in CareerCatalog.STATION_ORDER:
-		var station_node: RelayStation = game.call("get_station_by_id", station_id)
+	for entry: Dictionary in game.call("get_current_bases"):
+		var station_id: String = String(entry.id)
+		var station_node: RelayStation = entry.node
 		var d: float = player.global_position.distance_to(station_node.global_position)
 		if d <= RelayStation.DOCK_RADIUS:
 			in_zone = true
 			dock_id = station_id
-			dock_distance = d
 			break
 	if not in_zone:
-		for station_id: String in CareerCatalog.STATION_ORDER:
-			var station_node: RelayStation = game.call("get_station_by_id", station_id)
+		for entry: Dictionary in game.call("get_current_bases"):
+			var station_id: String = String(entry.id)
+			var station_node: RelayStation = entry.node
 			var d: float = player.global_position.distance_to(station_node.global_position)
 			if bool(game.call("is_mission_ready_at", station_id)) and d < 300.0:
 				_text(Vector2(size.x * 0.5 - 240.0, h - 242.0), "已进入 %s 进近航道  ·  距离靠港 %.0f m" % [CareerCatalog.station_title(station_id), d], 14, Color(AMBER, 0.9), font_ui, HORIZONTAL_ALIGNMENT_CENTER, 480.0, true)
+		for gate_info: Dictionary in game.gates:
+			if player.global_position.distance_to(gate_info.position) <= 140.0:
+				_draw_gate_prompt(String(gate_info.target_system_id), h)
+				return
 		return
 	var rect := Rect2(size.x * 0.5 - 186.0, h - 252.0, 372.0, 49.0)
 	draw_rect(rect, Color(0.055, 0.045, 0.028, 0.88))
@@ -693,6 +729,19 @@ func _draw_dock_prompt(player: PlayerShip, _w: float, h: float) -> void:
 	var ready: bool = bool(game.call("is_mission_ready_at", dock_id))
 	var prompt: String = "靠港交付合同 · %s" % CareerCatalog.station_title(dock_id) if ready else "靠港 · %s" % CareerCatalog.station_title(dock_id)
 	_text(Vector2(rect.position.x + 54.0, rect.position.y + 31.0), prompt, 18, Color("#ffe8c4"), font_bold)
+
+
+func _draw_gate_prompt(target_system: String, h: float) -> void:
+	var rect := Rect2(size.x * 0.5 - 186.0, h - 252.0, 372.0, 49.0)
+	draw_rect(rect, Color(0.035, 0.03, 0.07, 0.92))
+	draw_rect(rect, Color("#b58cff"), false, 1.5)
+	var key_rect := Rect2(rect.position + Vector2(12.0, 10.0), Vector2(30.0, 28.0))
+	draw_rect(key_rect, Color("#b58cff"))
+	_text(key_rect.position + Vector2(0, 21.0), "E", 18, DEEP, font_display, HORIZONTAL_ALIGNMENT_CENTER, 30.0)
+	var prompt: String = "跃迁 → " + CareerCatalog.system_title(target_system)
+	if not (game.active_mission as Dictionary).is_empty():
+		prompt += "（合同进行中）"
+	_text(Vector2(rect.position.x + 54.0, rect.position.y + 31.0), prompt, 18, Color("#efe6ff"), font_bold)
 
 
 func _draw_bar(rect: Rect2, ratio: float, color: Color, segments: int) -> void:

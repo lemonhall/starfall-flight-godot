@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v1.2.0 当前结果：单元 + 场景 **269 项全过**；自动通关（新 intro 3 机）`victory`，3/3 击毁，2900 CR，shots 138 / hits 115 / accuracy 83.3%，37.9 秒航时；自动通关未用消耗品/反制（较短 intro 未到首枚来袭）。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.0.0 当前结果：单元 + 场景 **1036 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 138 / hits 115 / accuracy 83.3%，37.9 秒航时。v1.2 生涯轮历史结果 269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -123,3 +123,18 @@
 - 死亡：保留船/升级/CR，清空cargo与任务、issuer-0.12；回last_station基地，hull/shield恢复，消耗品与导弹不补。
 - 验证：`run_tests.ps1` 269 assertions 0 fail；intro bot victory 3/3 2900 CR 138 shots/115 hits 83.3% 37.9s；11张1440×900截图（7张旧界面重拍 + base-bar/base-trade/base-equipment/base-ship）实际查看；base/trade/equipment/ship capture均exit0。本地导出exe冒烟；按用户要求**不上传exe到GitHub、不建v1.2.0 Release**，只推源码/文档/tag。
 - P3未做：完整星图/多星系/jump gate/贸易航道/自动驾驶、武器硬点装卸/炮塔/engine-kill/巡航、剩余任务类型（Capture Prisoner/Destroy Loot/Kill Station）、动态经济/NPC商船/警察扫描/剧情/多人。明确不声称完整复刻。
+
+## 星系地基（v2.0.0）
+
+原始对照、量级、拓扑与未做项在 [galaxy-design.md](galaxy-design.md)。实现摘要：
+
+- `UniverseCatalog`：8星域（kepler/meridian/verdant/halcyon/ember/cinder/aurora/abyss）、32基地（每星域4）、24商品、7市场profile；`SYSTEMS`含独立天空/行星/太阳色板与 `map_pos`、门邻接；BFS `find_route`；`gates_for_system`按星图方向生成向外门坐标。`CareerCatalog`的旧 STATION_ORDER/STATIONS/MARKETS/COMMODITY_ORDER/COMMODITIES 变静态代理，旧 home 精确价保留。
+- `_load_system_nodes(system_id)`：释放旧基地/门，重建当前星域4 RelayStation + 对应 JumpGate；背景 shader uniform/太阳灯色随星域改；`current_system_id`在基地、档与跃迁时维护。`request_dock`按`_station_nodes`反查真实 base id（修掉旧双基地三元判断）。
+- `M`星图 `StarMap`（新CanvasLayer21）；8可点击节点、当前/选中/路线高亮、选中域详情与4基地按钮（设导航/飞往）、航线按钮、底部航线摘要；从docked打开会暂时隐藏BaseMenu，关闭恢复；进入state `star_map`，控制冻结。
+- `request_jump`：140m门内、无active mission；`_perform_jump`切星域、清流星域转场、放玩家在返回门内230m、重建船姿态、航线推进、最终指向目的基地。active mission禁止门跳。`interact`先基地92m再门140m。
+- `HudView`基地标记只遍历当前星域；新增 JumpGate 程序化环/门标、下一门琥珀高亮；罗盘/雷达/顶栏用 get_nav_target_info；T只轮换本星域基地/取消跨星域航线；help加M、E口径更新。标题 manifest 改8星域/32基地/21舰船。
+- 船：21艘（轻型4/重型7/货船8/旗舰2），色板/visual_scale/价格/hull/shield/power/regen/cargo/speed_scale/turn_scale；旧3艘id/stat/price保留，新增18。`compute_fit`带 ship_id/speed_scale/turn_scale；`PlayerShip`施力/力矩乘倍率（Kestrel旧基线=1）；`ShipBuilder.build_player_ship(ship_id)`用色板与比例；`PlayerShip._rebuild_visual`换船/读档重绑视觉尾迹。
+- 任务：加FRONTIER第4声望与frontier三模板；make_offers按基地 job_profile 并替换 brief 的{station}为当前基地名；花店/装备/船商全基地；货舱掉落池扩到14商品+ace钻石。
+- 远端基地与存档：`save_career`存current_system_id，`_load_career`按last_station所属星域恢复并重建，清临时航路；飞船/货/升级/声望/信用点跨星域保留。
+- 验证：1036 asserts 0 fail；3次真实跃迁路径、起点/落点/门数/基地/导航；远端Aurora Resort靠港/奢侈品购买/17商品/读档；Swift→Hermes→Clydesdale真实倍率/外观/容量检查；14张截图（新增 starmap/gate/base-trade-aurora，旧11重拍）。本地导出 exe 冒烟；**exe不上传GitHub、无v2.0.0 Release**，只推 main+tag v2.0.0（沿用用户要求）。
+- 仍缺（下一层）：全量40+/100+规模、贸易航道/巡航/自动驾驶、动态经济/库存、违禁品扫描、独立船模/硬点/炮塔、剩余任务类型/派系/剧情/多人；数量对照与差距写 galaxy-design §1/§5。

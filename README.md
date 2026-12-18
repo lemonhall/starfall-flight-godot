@@ -3,13 +3,18 @@
 把 Brian Hernandez 的 Unity 项目 [FreelancerFlightExample](https://github.com/brihernandez/FreelancerFlightExample) 的“鼠标指路、飞控追点、相对镜头压坡度”飞行方式移植到 **Godot 4.7.2**，再叠上两轮独立的游戏层：
 
 1. **战斗层（v1.1.0）**：以 2003《Freelancer》的公开系统结构为参照重做——光标汇聚、三盾克制、真实电容、消耗品、三类导弹与反制。
-2. **生涯层（v1.2.0）**：两个基地、五区服务（酒吧/任务、商品交易、装备商、船商、发射坪）、商品贸易、装备升级、换船、三类任务、声望、打捞牵引、自动存档与死亡回港。
+2. **生涯层（v1.2.0）**：基地五区服务（酒吧/任务、商品交易、装备商、船商、发射坪）、商品贸易、装备升级、换船、三类任务、声望、打捞牵引、自动存档与死亡回港。
+3. **银河地基（v2.0.0）**：8 个连通星域、32 个基地、24 种商品、21 艘飞行器；可点击星图、BFS 跨星域航线、真实跳跃门、4 条声望与各基地本地市场/任务板。对照原版量级与剩余差距见 [星系地基设计](docs/galaxy-design.md)。
 
 飞行层按上游 C# / prefab 还原；上游只有飞控示例，没有战斗或生涯系统。详细对照、数值来源和边界见 [战斗设计](docs/combat-design.md) 与 [生涯设计](docs/career-design.md)。
 
 ![标题画面](screenshots/title.png)
 
+![星图与跨星域航线规划](screenshots/starmap.png)
+
 ![缠斗画面](screenshots/combat.png)
+
+![跳跃门与航线导航](screenshots/gate.png)
 
 ![基地酒吧任务板](screenshots/base-bar.png)
 
@@ -24,7 +29,7 @@ cd E:\development\freelancer-flight-godot
 
 也可以用 Godot 4.7.2 打开 [project.godot](project.godot)，按 `F5`。脚本默认使用本机的 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；换机器时设置 `GODOT_BIN`，或执行 `.\run_game.ps1 -Godot "D:\godot\godot.exe"`。
 
-`build\STARFALL.exe` 用 Godot 4.7.2 的 Windows 模板导出，用于本地冒烟。**v1.2.0 按用户要求不再把 exe 上传 GitHub，也不建 v1.2.0 Release**；GitHub 上保留源码、文档、tag 与旧版本的只读历史（v1.1.0 及其之前的 Release 是旧战斗版）。想玩最新版请从源码 `run_game.ps1` 启动或本地导出。
+`build\STARFALL.exe` 用 Godot 4.7.2 的 Windows 模板导出，用于本地冒烟。**按用户要求，v1.2.0 起不再把 exe 上传 GitHub，也不建 v1.2.0/v2.0.0 Release**；GitHub 上保留源码、文档、tag 与旧版本的只读历史（v1.1.0 及其之前的 Release 是旧战斗版）。想玩最新版请从源码 `run_game.ps1` 启动或本地导出。
 
 ## 怎么玩
 
@@ -35,14 +40,20 @@ cd E:\development\freelancer-flight-godot
 清掉三架后回 **Kepler-7 中继站**，进入 92 m 靠港圈按 `E`：合同自动交付，结果面板奖励 **1,700 CR**；按 `R`/`Enter` 进入基地服务：
 
 - **酒吧 / 任务板**：三个轮换合同（清剿三机、回收黑匣、斩首赤隼）；声望低于 −0.25 时签发方拒发任务，可花 500 CR 打点关系 +0.15；可放弃当前合同（−0.06 声望）。
-- **商品交易**：6 种商品，Kepler 与 Helios 两地静态价差。例：Kepler 买水 14 CR → Helios 卖 38 CR；Helios 买舰船零件 50 CR → Kepler 卖 62 CR。每件占 1 货舱；按钮买/卖 1 或 5 件，钱或舱位不足整单拒绝。
+- **商品交易**：全银河 **24 种商品**；Kepler-7 与 Helios 各挂旧6种，例：Kepler 买水 14 CR → Helios 卖 38 CR；Helios 买舰船零件 50 CR → Kepler 卖 62 CR。其它基地按本地 profile 挂 12–19 种（采矿站卖便宜矿产/燃料，农业带卖水/口粮/纺织，技术城卖光电/机器人/超导，奢华港卖珠宝/奢侈品/烟草）；买到手的货在别处可能更值钱。每件占 1 货舱；按钮买/卖 1 或 5 件，钱或舱位不足整单拒绝。
 - **装备商**：付费修船体（2 CR/点缺失）、购买 6 种补给/导弹、一次性升级（装甲 MkII、引力盾 MkII/MkIII、武器电容 MkII、货舱扩容）。**靠港不再免费回满**；新航程、换船、买升级才会按新容量回满对应状态。
-- **船商**：Kestrel-IX（基础）、Peregrine-II 重截击机（6800 CR，船体140/盾130/电容120/货舱30）、Clydesdale 武装货船（11000 CR，船体200/盾150/电容110/货舱70）；旧船按折价换购。三艘共用已验收飞控平台，**质量、惯量、推力、阻尼、相机都没改**，只变容量与货舱（切片简化）。
+- **船商**：v2.0 扩为 **21 艘**，按价格从0到48,000：4艘轻型战机（Kestrel-IX、Swift-Arrow、Talon-III、Hermes-R）、7艘重型战机（Peregrine-II、Warden、Raptor-X、Tempest-ER、Lancer、Nova-Ark、Specter）、8艘货船（Mule、Clydesdale、Courier、Prospector、Packhorse、Caravan、Hauler、Leviathan）、2艘旗舰（Aegis、Eidolon）。除船体/护盾/电容/回充/货舱外，真实带 `航速×`/`转向×` 倍率、各自色板与比例外观（Kestrel 1.0/1.0 为基准）；例子：Swift 1.20/1.20、货舱15；Leviathan 0.78/0.68、货舱170；Eidolon 430船体/305盾/货舱75。旧船折价换购；买更便宜船会返还差额。`mass=100`、惯量和相机基准未改。
 - **发射坪**：离港/启动引擎（ESC）。没有合同时离港进入自由航行；有未完成合同时离港会把该合同从进度 0 重开（本切片不支持中途任务保存点）。
 
-### 第二个基地与导航
+### 星图、8 个星域与跳跃门（v2.0）
 
-**赫利俄斯前哨 HELIOS OUTPOST** 在外环（520, 95, −620），同一套 92 m 靠港规则，有自己的酒吧任务板、价差市场（水/口粮/药品/奢侈品更贵，舰船零件更便宜）与同一装备/船商服务。HUD 同时标出两个基地，当前导航点高亮；`T` 在 Kepler-7 / Helios 间切换导航点，雷达也指当前导航点。
+打开 **`M` 星图**：左边是 8 星域门图（当前青色、选中/航线琥珀色，点击节点查看），右边是选中星域的说明、控制势力、邻接与基地目录；每行基地有“设导航/飞往”，也有“规划航线到本星域”。底部显示 `A → B → C · N 次跃迁`。从基地菜单侧栏“星图导航 [M]”也能打开；星图打开时飞控冻结，`M`/`Esc` 关闭。
+
+- **8 星域**：开普勒 Kepler Reach、子午 Meridian Core、苍翠 Verdant Belt、翠鸟 Halcyon Works、余烬 Ember Expanse、灰烬边疆 Cinder March、极光 Aurora Rim、深渊 Abyssal Reach。每星域 4 个基地（共 **32**），有各自的门邻接与天空/行星/太阳色板；切换时实际重建当前星域的基地和门节点并改变背景 shader。
+- **星图航线**：选远端星域→规划；BFS 找门路径（例如 Kepler→Meridian→Halcyon→Aurora=3次跃迁）。HUD 顶栏 `T → 下一星域`、雷达/罗盘和跳跃门标记指向下一道门；到最终星域后自动指向你选的终点基地。当前星域内可点基地“设导航”，或在太空按 `T` 轮换本星域基地/取消跨星域航线。
+- **跳跃门**：每星域外围有对应的程序化门环（按门序号着色）。进入门 **140m** 显示 `E 跃迁 → 目标星域`；按 `E` 切换到目标星域（加载其4基地/门/背景，从返回门内侧230m出发）。**合同进行中不能跃迁**，先交付或放弃；旅行保留船、货、升级、信用点和声望。
+- **32 基地**：除 Kepler-7 中继站与 Helios 前哨，新增农业环、船坞、交易所、轨道城、光电厂、药研所、自由港、采矿站、精炼厂、动力厂、轨道井、度假环、商贸港、前哨、研究站、观测所等；每基地有本地市场与任务板（OFA/HELIOS/FRONTIER 三签发派系，任务模板含新 frontier 档）。装备商/船商全部基地可用。
+- 与 2003 原作相比：**结构上补齐了星图、门网络、多基地、多商品、多船型的骨架**；但原版约40星域/100+基地，我们是8/32（详见 [星系地基设计](docs/galaxy-design.md) 的完整差异表），不是1:1复刻。贸易航道/巡航、动态经济、独立舰船模型、炮塔和剩余派系仍属下一层。
 
 ### 操作
 
@@ -60,8 +71,9 @@ cd E:\development\freelancer-flight-godot
 | `B` | 牵引 220 m 内掉落的商品或合同黑匣（货舱满装不下） |
 | `Shift` | 加力冲刺；消耗加力槽，松开后回充 |
 | `Tab` | 轮换存活目标 |
-| `T` | 切换导航基地（Kepler-7 / Helios） |
-| `E` | 在任一基地 92 m 内靠港：交付已完成合同 / 打开基地服务 |
+| `T` | 轮换当前星域的导航基地 / 取消跨星域航线 |
+| `M` | 打开/关闭星图；`Esc` 也可关闭 |
+| `E` | 基地 92 m 内靠港（交付/基地服务）；跳跃门 140 m 内跃迁到目标星域 |
 | `H` | 打开操控简报（标题/暂停时也能看） |
 | `Esc` | 暂停 / 从基地离港 / 关闭简报 / 标题退出 |
 | `R` / `Enter` | 结果面板：胜利→进入基地；死亡→在最近基地重新整备 |
@@ -73,20 +85,23 @@ cd E:\development\freelancer-flight-godot
 
 - **任务板**：每基地 3 个模板，按 `job_serial` 轮换；同时只能有一个活动任务。`clear` 清剿；`assassinate` 只计指定头目槽位（护航击毁不推进）；`recovery` 击毁目标掉 blackbox，须按 `B` 牵引并回**签发基地**交付。错误基地靠港只开服务，不结算。接受即从碎石带入口起飞；中途回港可整备，离港重开该合同进度。
 - **战利品**：击毁敌机不再直接给信用点，而是掉货舱（商品；任务目标掉紫色黑匣）；按 `B` 把 220 m 内货物由近及远牵引入舱，再到商品商卖。货舱满会拒绝/部分收取并提示；任务黑匣不能当商品卖，交付时消耗。
-- **声望**：OFA、Helios、Raiders 三条，范围 ±1；完成任务 +签发方、−掠夺者；击毁掠夺者 −Raiders/+OFA/Helios；死亡失败 −0.12 签发方；放弃 −0.06。酒吧可花 500 CR 给当前签发基地 +0.15；声望低于 −0.25 的签发基地任务板关闭。
+- **声望**：OFA、Helios、Frontier、Raiders 四条，范围 ±1；完成任务 +签发方、−掠夺者；击毁掠夺者 −Raiders/+OFA/Helios；死亡失败 −0.12 签发方；放弃 −0.06。酒吧可花 500 CR 给当前签发基地 +0.15；声望低于 −0.25 的签发基地任务板关闭。32 基地的签发方是 OFA / HELIOS / FRONTIER 之一（Raiders 仍是敌对声望）。
 - **死亡**：显示信号丢失面板；`R`/`Enter` 回到**最近停靠基地**，船体/护盾应急恢复，保留船、已装升级、信用点；**清空货舱、失败并清除当前任务、声望受罚**；已经消耗的护盾电池/纳米机器人/导弹/反制**不会免费补满**。
 - **存档**：基地服务/离港/任务完成/死亡处理后自动写 `user://starfall_career.json`（JSON version 1：信用点、货舱、船、升级、消耗品、三类导弹、声望、job_serial、完成次数、最近基地、活动任务、船体）。标题 `ENTER` 有档继续到最近基地。新航程会覆盖旧档；测试用独立 `user://starfall_test_career_*.json`，不碰玩家真实档。运行 `--capture` 截图模式自动禁用实际存档写入。
 
 ## 里面有什么
 
-- `scripts/core/flight_model.gd`、`ship_dynamics.gd`、`scripts/camera/flight_camera_rig.gd`：已验收飞控/相机/50 Hz 物理，v1.2.0 未改。
+- `scripts/core/flight_model.gd`、`ship_dynamics.gd`、`scripts/camera/flight_camera_rig.gd`：已验收飞控/相机/50 Hz 物理；v2.0 只给非基准船加 `speed_scale/turn_scale`，Kestrel与敌人仍走旧基线。
 - `scripts/core/combat_catalog.gd`：三盾、四炮、三导弹、倍率、电容与消耗品数据。
-- `scripts/core/career_catalog.gd`：两基地、六商品/两市场、三船、五升级、六补给、三派系、六任务模板、声望标签与容量计算。
+- `scripts/core/universe_catalog.gd`（新）：8星域/门图/色板、32基地行、24商品与7市场 profile、BFS 航线、按星域生成门坐标。
+- `scripts/core/career_catalog.gd`：旧接口名代理到 UniverseCatalog；21船（四类）、五升级、六补给、4派系、9任务模板（kepler/helios/frontier 各3）、声望标签与容量计算。
 - `scripts/ship/player_ship.gd`：刚体飞控资源 + 当前炮组/电容/盾型/离线重启/消耗品；`max_hull/max_shield/max_weapon_energy` 等实例容量由 ship_id+升级驱动。
-- `scripts/ship/raider_ship.gd`、`scripts/game.gd`：敌机配装、任务槽位、掉落/牵引、三任务类型、声望、交易/升级/换船、存档、双基地、死亡回港。
+- `scripts/ship/raider_ship.gd`、`scripts/game.gd`：敌机配装、任务槽位、掉落/牵引、三任务类型、声望、交易/升级/换船、存档、8星域节点加载、跳跃门、星图航线、死亡回港。
+- `scripts/world/jump_gate.gd`（新）：程序化门环/通量环/支杆/信标/门灯。
 - `scripts/ui/base_menu.gd`（新）：全矢量程序化基地五区界面，动态行按钮，鼠标操作。
-- `scripts/ui/hud.gd`、`hud_view.gd`：标题（继续/新航程）、基地遮挡、动态任务面板、双基地/导航、当前船与升级容量读数、结果面板。
-- `scripts/ship/engine_trails.gd`、`scripts/world/`、`shaders/`、`scripts/audio/`：尾迹、程序化模型/碎石/双站、天空/行星与合成音频。第二基地复用同一程序化模型（0.74 缩放）。
+- `scripts/ui/star_map.gd`（新）：8节点可点星图、选中/当前/航线高亮、基地目录与规划按钮。
+- `scripts/ui/hud.gd`、`hud_view.gd`：标题（继续/新航程；8星域/32基地/21舰船 manifest）、基地遮挡、动态任务面板、当前星域基地/门/航线标记、当前船/动态容量读数、结果面板。
+- `scripts/ship/engine_trails.gd`、`scripts/world/`、`shaders/`、`scripts/audio/`：尾迹、程序化模型/碎石/基地/门环、天空/行星与合成音频。基地复用同一 RelayStation 程序化模型（按基地表缩放 0.72–1.0）；JumpGate 独立门环节点。
 
 ## 验证
 
@@ -95,12 +110,13 @@ cd E:\development\freelancer-flight-godot
 ```
 
 - 启动/日志走 [tools/run_godot.ps1](tools/run_godot.ps1)（来自 `godot-game-dev` SKILL）：console exe、落盘日志、超时杀进程树。日志 `tests/logs/` 不入库。
-- `tests/run_tests.gd`：**269 项断言，0 失败**（60 fps process / 50 Hz 物理）。覆盖：
+- `tests/run_tests.gd`：**1036 项断言，0 失败**（60 fps process / 50 Hz 物理）。覆盖：
   - 飞控：原版数值 oracle、50 Hz 阻尼、真实 RigidBody 4 秒加速/1 秒滑行、A/D 插值平滑二阶差分最大 0.187 px、相机 look-ahead 屏幕方向。
   - 战斗：手动提前量压 lead 命中 / 偏 200px 脱靶 / 离轴 24° 汇聚命中、三盾 ±20%、PULSE 破盾不溢出/船体1点、电容耗尽/回充/换炮不重置、护盾 8s 重启、F/G 消耗品/满值不浪费、Eraser→Javelin 两段、库存不串、来袭导弹/C 反制。
-  - 生涯：商品两地买卖与利润（水 +120/5件、舰船零件 +60/5件）、钱/舱位不足拒绝、五项升级扣款/前置/实际容量、六种补给与上限、维修 160 CR、三船换购/折价/容量（并验证 mass/inertia 未变）、三类任务真实槽位/进度/交付/错误基地、黑匣掉落+牵引、声望奖励/失败/击杀/贿赂门槛、基地服务冻结与离港重开、死亡保留/清空规则、标题继续/新航程、临时存档全字段往返。
-- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向/提前量、1–4 换炮、开火入口清掉 intro 3 机后回 Kepler 靠港。v1.2.0 实测：`state=victory kills=3/3 credits=2900 shots=138 hits=115 accuracy=83.3% time=37.9s wall_frames=1896`。
-- `screenshots/`：11 张实际 Godot 4.7.2 Forward+ 抓图（1440×900）——`title/help/flight/combat/pause/victory/dead` + `base-bar/base-trade/base-equipment/base-ship`，逐张看过中文排版、按钮、更新后的帮助 17 行、基地面板与滚轮区域；导出的本地 exe 也跑过 `--capture-mode=combat`。
+  - 生涯：商品两地买卖与利润（水 +120/5件、舰船零件 +60/5件）、钱/舱位不足拒绝、五项升级扣款/前置/实际容量、六种补给与上限、维修 160 CR、三船换购/折价/容量、三类任务真实槽位/进度/交付/错误基地、黑匣掉落+牵引、声望奖励/失败/击杀/贿赂门槛、基地服务冻结与离港重开、死亡保留/清空规则、标题继续/新航程、临时存档全字段往返。
+  - **星系地基**：8星域/32基地/24商品/21船的数量与分布；每商品多基地挂牌且 buy>sell、至少一条跨基地正价差；home 旧价保留；8星域4基地与对称门边；每星域BFS可达；21船价格升序/四类/外形与操控倍率；星图8按钮/规划/关闭恢复；active contract 禁跃迁；Kepler→Meridian→Halcyon→Aurora 三次真实门跳并逐跳核对当前星域/4基地/门数/落点/终点基地；远端基地靠港、本地市场购买、`current_system_id` 存档/读档恢复；Swift→Hermes→Clydesdale真实换船后 speed/turn/visual/cargo 与 mass/inertia 基线。
+- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向/提前量、1–4 换炮、开火入口清掉 intro 3 机后回 Kepler 靠港。v2.0.0 实测：`state=victory kills=3/3 credits=2900 shots=138 hits=115 accuracy=83.3% time=37.9s wall_frames=1896`。
+- `screenshots/`：**14 张**实际 Godot 4.7.2 Forward+ 抓图（1440×900）——旧11张重拍（`title/help/flight/combat/pause/victory/dead/base-bar/base-trade/base-equipment/base-ship`）+ 新增 `starmap`、`gate`、`base-trade-aurora`；逐张看过中文排版、按钮、帮助18行、星图8节点/航线、门环/门标、21船目录和远程基地17商品列表。本地导出 exe 也跑过 `--capture-mode=combat`。
 - 复查记录：4.7.2 `--import` 日志无错误；全套断言 0 失败；自动通关 victory；导出 exe 退出 0 并产出 1440×900 截图。exe 不上传 GitHub（见上）。
 
 ## 手感校准与渲染平滑
@@ -111,13 +127,14 @@ A/D 横移的“只有自己飞船卡帧”已用物理插值修复：相机/尾
 
 ## 范围 / 未做的下一轮
 
-这是能完整循环的 Freelancer 向垂直切片，不是完整《自由枪骑兵》。v1.2.0 生涯轮**没做**（明确列在 [career-design §7](docs/career-design.md)）：
+这是能完整循环的 Freelancer 向垂直切片，不是完整《自由枪骑兵》。v2.0 星系地基补上了星图、门网络、多基地、多商品、多船型；对照原版的全量差距与行级说明见 [星系地基设计 §5](docs/galaxy-design.md)。仍未做：
 
-- 完整星图、多星系、jump gate / jump hole、贸易航道、自动驾驶/巡航导航；只有同星系第二基地与 `T` 导航点。
+- 星域数量仍低于原版全量（现8/原版约40+，32基地/原版100+）；没有贸易航道（trade lane）自动加速、巡航/自动驾驶、jump hole、到达门动画（到达后瞬间切场景）、贸易途中遇袭；跃迁要求当前无合同。
 - 武器硬点装卸/逐炮买卖、1–10 级武器分组、炮塔视角、推进器改装、engine-kill/漂移/巡航、水雷/鱼雷/巡航干扰弹。
 - Capture Prisoner / Destroy Loot / Kill Station 等剩余随机任务类型；动态经济/库存/供需；NPC 商船与护卫任务、盟友连带外交、警察扫描违禁品。
 - 完整剧情战役、NPC 角色对白/配音、基地内部 3D 场景、多人联机。
-- 三艘座驾共用同一已验收飞控平台（原版按船型有不同机动/外观/舱体）；这是切片简化，不声称 1:1。
+- 21艘座驾共享同一程序化基础外形，以21套色板/比例和真实的航速·转向倍率/容量区分；没有逐船独立模型、武器硬点、炮塔或逐炮买卖。原版每船模型/炮位/操控都不同，这里仍是简化。
+- 24商品/32基地价格静态，无供需/库存/违禁品扫描；4条声望，没有House全派系、警察执法、NPC商船护航或动态派系外交。
 - 新数值/商品价格/任务/声望是原创归一化切片数据，只保留原版结构，不是零售版数据表。
 
 ## 许可

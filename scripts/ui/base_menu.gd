@@ -193,6 +193,9 @@ func _build() -> void:
 		button.pressed.connect(_set_tab.bind(String(tab[0])))
 		nav.add_child(button)
 		_tab_buttons[String(tab[0])] = button
+	var map_button := _button("星图导航  [M]", false, 186.0, 42.0, 16)
+	map_button.pressed.connect(func() -> void: game.call("open_star_map"))
+	nav.add_child(map_button)
 	var filler := Control.new()
 	filler.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	nav.add_child(filler)
@@ -255,7 +258,9 @@ func refresh() -> void:
 		return
 	var sid: String = String(game.docked_station_id)
 	_station_title.text = CareerCatalog.station_title(sid)
-	_station_code.text = "%s  //  BASE SERVICES" % CareerCatalog.station_code(sid)
+	_station_code.text = "%s  //  %s  //  BASE SERVICES" % [
+		CareerCatalog.system_code(String(CareerCatalog.STATIONS[sid]["system_id"])), CareerCatalog.station_code(sid),
+	]
 	_credit_label.text = "CREDITS  %s CR" % _format_number(int(game.credits))
 	_cargo_label.text = "货舱  %d / %d" % [int(game.call("cargo_used")), int(game.call("cargo_capacity"))]
 	_ship_label.text = "%s  ·  %s" % [CareerCatalog.ship_name(String(game.ship_id)), String(CareerCatalog.ship(String(game.ship_id)).get("role", ""))]
@@ -383,19 +388,19 @@ func _on_bribe() -> void:
 
 
 func _render_trade(sid: String) -> void:
-	_section("商品交易", "COMMODITY TRADER  //  低买高卖，每件占 1 货舱；价格对两个基地是静态的")
+	_section("商品交易", "COMMODITY TRADER  //  本基地 %d 种货；每件占 1 货舱，价格静态，跨基地找价差" % CareerCatalog.market_items(sid).size())
 	var header := _row()
 	for text_width: Array in [["商品", 240.0], ["买入 / 卖出", 190.0], ["持有", 70.0]]:
 		var h := _label(String(text_width[0]), 12, MUTED, false, true)
 		h.custom_minimum_size = Vector2(float(text_width[1]), 0.0)
 		header.add_child(h)
 	_content.add_child(header)
-	for item_id: String in CareerCatalog.COMMODITY_ORDER:
+	for item_id: String in CareerCatalog.market_items(sid):
 		var spec: Dictionary = CareerCatalog.COMMODITIES[item_id]
 		var row := _row()
 		var name_box := VBoxContainer.new()
 		name_box.custom_minimum_size = Vector2(240.0, 0.0)
-		name_box.add_child(_label("%s  ·  %s" % [String(spec["name"]), String(spec["code"])], 15, WHITE, true))
+		name_box.add_child(_label("%s  ·  %s  /  %s" % [String(spec["name"]), String(spec["code"]), String(spec.get("category", "商品"))], 15, WHITE, true))
 		name_box.add_child(_label(String(spec["description"]), 12, MUTED))
 		row.add_child(name_box)
 		var price: Array = CareerCatalog.market_price(sid, item_id)
@@ -530,15 +535,16 @@ func _on_upgrade(upgrade_id: String) -> void:
 
 
 func _render_ships(_sid: String) -> void:
-	_section("船商", "SHIP DEALER  //  旧船折价换购；本切片三艘共用已验收飞控平台，差异在本表容量与货舱")
+	_section("船商", "SHIP DEALER  //  %d 艘座驾：轻型/重型战机、货船、旗舰；旧船折价换购，容量与操控倍率真实生效" % CareerCatalog.SHIP_ORDER.size())
 	for ship_key: String in CareerCatalog.SHIP_ORDER:
 		var spec: Dictionary = CareerCatalog.SHIPS[ship_key]
 		var is_current: bool = ship_key == String(game.ship_id)
 		var row := _row()
 		var text_box := VBoxContainer.new()
 		text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		text_box.add_child(_label("%s  ·  %s%s" % [String(spec["name"]), String(spec["role"]), "   [当前座驾]" if is_current else ""], 17, GREEN if is_current else WHITE, true))
+		text_box.add_child(_label("%s  ·  %s / %s%s" % [String(spec["name"]), String(spec.get("class", "")), String(spec["role"]), "   [当前座驾]" if is_current else ""], 17, GREEN if is_current else WHITE, true))
 		text_box.add_child(_label("船体 %.0f  ·  引力盾 %.0f  ·  电容 %.0f  ·  盾回充 +%.1f/s  ·  电回充 +%.1f/s  ·  货舱 %d" % [float(spec["hull"]), float(spec["shield"]), float(spec["power"]), float(spec["shield_regen"]), float(spec["power_regen"]), int(spec["cargo"])], 13, Color("#c6d8e6"), false, true))
+		text_box.add_child(_label("%s  ·  航速 ×%.2f  ·  转向 ×%.2f" % [String(spec.get("manufacturer", "")), float(spec.get("speed_scale", 1.0)), float(spec.get("turn_scale", 1.0))], 12, Color("#91aabd"), false, true))
 		if is_current:
 			text_box.add_child(_label("旧船折价 %s CR  ·  当前已驾驶" % _format_number(int(spec["trade_in"])), 12, MUTED, false, true))
 		else:
@@ -552,7 +558,7 @@ func _render_ships(_sid: String) -> void:
 		row.add_child(btn)
 		_content.add_child(row)
 		_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
-	_content.add_child(_label("说明：不改变质量、惯量、推力、阻尼或镜头；战斗规则与 combat v1.1.0 一致。", 13, MUTED))
+	_content.add_child(_label("说明：Kestrel 基准飞控与镜头不变；其余座驾用航速/转向倍率表现重量差，不新增武器挂点或战斗规则。", 13, MUTED))
 
 
 func _on_buy_ship(ship_key: String) -> void:

@@ -93,8 +93,8 @@ Godot 的体轴为 `X=右, Y=上, Z=后`，所以 `ShipDynamics.INERTIA_TENSOR=(
 
 - `tests/run_tests.gd` 里的 `-- upstream rigid-body reference numbers`：逐项断言力、力矩、50 Hz、稳态角速度与线速度、旧版阻尼因子、A/D 轴平滑。
 - 同一套测试的 `measured RigidBody3D response...`：把真实 `PlayerShip` 放到无碰撞空域，满油门 4 s 实测约 `99.4 m/s`（离散理值 99.96），松油门 1 s 实测约 `14.0 m/s`（离散理值 14.06）；并检查鼠标右移时相机实际在飞船右侧、飞船在画面里左移，鼠标上移时飞船在画面里上移。
-- 当前全量为 **269 项断言 + 自动通关**（见 `README.md` 的验证节；以最终运行日志为准）。
-- 自动通关仍用实际 `PlayerShip`、AI、弹道和靠港。v1.2.0 生涯轮后 `victory, intro 3/3, 2900 CR, shots138/hits115 (83.3%), 37.9s`；v1.1 战斗轮的历史验收为 `victory, 5/5, 8880 CR, shots342/hits250 (73.1%), 35.1s, countermeasures1/batteries1`。v1.2.0 仅增加生涯/基地/任务/存档，未改飞控；战斗规则沿用 v1.1。
+- 当前全量为 **1036 项断言 + 自动通关**（见 `README.md` 的验证节；以最终运行日志为准）。
+- 自动通关仍用实际 `PlayerShip`、AI、弹道和靠港。v2.0.0 星系地基轮后 `victory, intro 3/3, 2900 CR, shots138/hits115 (83.3%), 37.9s`；v1.2.0 生涯轮与 v1.1 战斗轮记录保留。v2.0 只加星域/基地/星图/门/商品/多船表与非Kestrel倍率，Kestrel基准飞控未改；战斗规则沿用 v1.1。
 - 战斗层不是 Unity 上游内容，独立以 Freelancer 2003 结构重做，详见 `docs/combat-design.md`；此文档只记录飞控/相机的上游依据。
 - **A/D 横移抖动回归**：项目启用 `physics/common/physics_interpolation`，相机与尾迹读取 `get_global_transform_interpolated()`；`run_tests.ps1` 用 60 fps process / 50 Hz physics 实测 42 帧，飞船屏幕 x 二阶差分最大 0.187 px。修复前同一测量为交替的 -4.6/-9/-13/-17/-21 px 回头跳，二阶差分达数十 px。详见 `port-notes.md` 的“渲染平滑”。
 

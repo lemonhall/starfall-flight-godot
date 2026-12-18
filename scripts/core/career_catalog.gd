@@ -4,57 +4,175 @@ extends RefCounted
 ## upgrades, supplies, reputation and the three job templates.
 ## Prices/values are original normalized numbers, not copied from the retail game.
 
-const STATION_ORDER: Array[String] = ["kepler7", "helios"]
-const STATIONS: Dictionary = {
-	"kepler7": {"title": "开普勒-7 中继站", "code": "KEPLER-7 RELAY", "issuer": "ofa"},
-	"helios": {"title": "赫利俄斯前哨", "code": "HELIOS OUTPOST", "issuer": "helios"},
-}
+## v2.0: station/commodity/market tables now live in UniverseCatalog
+## (8 systems, 32 bases, 24 goods). CareerCatalog keeps the legacy API
+## names used by Game, HUD, BaseMenu and the regression suite.
+static var STATION_ORDER: Array = UniverseCatalog.base_order()
+static var STATIONS: Dictionary = UniverseCatalog.bases()
+static var COMMODITY_ORDER: Array = UniverseCatalog.COMMODITY_ORDER
+static var COMMODITIES: Dictionary = UniverseCatalog.COMMODITIES
+static var MARKETS: Dictionary = UniverseCatalog.markets()
 
-const FACTION_ORDER: Array[String] = ["ofa", "helios", "raiders"]
+const FACTION_ORDER: Array[String] = ["ofa", "helios", "frontier", "raiders"]
 const FACTIONS: Dictionary = {
 	"ofa": {"name": "OFA 轨道货运署", "short": "OFA"},
 	"helios": {"name": "赫利俄斯采矿合作社", "short": "HELIOS"},
+	"frontier": {"name": "边疆自由港联盟", "short": "FRONTIER"},
 	"raiders": {"name": "碎石带掠夺者", "short": "RAIDERS"},
 }
-const START_REPUTATION: Dictionary = {"ofa": 0.45, "helios": 0.30, "raiders": -0.55}
+const START_REPUTATION: Dictionary = {"ofa": 0.45, "helios": 0.30, "frontier": 0.10, "raiders": -0.55}
 
-const SHIP_ORDER: Array[String] = ["kestrel", "peregrine", "clydesdale"]
+const SHIP_ORDER: Array[String] = [
+	"kestrel", "swift", "talon", "peregrine", "mule", "warden", "clydesdale",
+	"courier", "raptor", "prospector", "tempest", "hermes", "packhorse",
+	"caravan", "lancer", "hauler", "nova", "aegis", "leviathan", "specter", "eidolon",
+]
 const SHIPS: Dictionary = {
 	"kestrel": {
-		"name": "KESTREL-IX",
-		"role": "护航截击机",
-		"hull": 100.0,
-		"shield": 100.0,
-		"power": 100.0,
-		"shield_regen": 0.0,
-		"power_regen": 0.0,
-		"cargo": 20,
-		"price": 0,
-		"trade_in": 1500,
+		"name": "KESTREL-IX", "role": "护航截击机", "class": "轻型战机",
+		"manufacturer": "OFA 标准舰体", "description": "试航标准机。均衡、易上手，升级模块可以一路沿用。",
+		"hull": 100.0, "shield": 100.0, "power": 100.0, "shield_regen": 0.0, "power_regen": 0.0, "cargo": 20,
+		"price": 0, "trade_in": 1500, "speed_scale": 1.0, "turn_scale": 1.0, "visual_scale": Vector3.ONE,
+	},
+	"swift": {
+		"name": "SWIFT-ARROW", "role": "轻型侦察截击机", "class": "轻型战机",
+		"manufacturer": "绿穹轻工", "description": "极速优先的侦察机。船体与货舱薄，转向和直线速度最快。",
+		"hull": 70.0, "shield": 70.0, "power": 95.0, "shield_regen": 0.0, "power_regen": 0.0, "cargo": 15,
+		"price": 2400, "trade_in": 900, "speed_scale": 1.20, "turn_scale": 1.20, "visual_scale": Vector3(0.84, 0.84, 0.84),
+		"hull_color": "#7fa7c8", "hull_light_color": "#b8d8ee", "hull_dark_color": "#29425c", "accent_color": "#4bd7ff", "engine_color": "#66d9ff",
+	},
+	"talon": {
+		"name": "TALON-III", "role": "中型多用途截击机", "class": "轻型战机",
+		"manufacturer": "铸星船坞", "description": "便宜可靠的日常多用途机，比 Kestrel 更快，载荷略高。",
+		"hull": 115.0, "shield": 110.0, "power": 105.0, "shield_regen": 0.2, "power_regen": 0.4, "cargo": 20,
+		"price": 4600, "trade_in": 1900, "speed_scale": 1.08, "turn_scale": 1.08, "visual_scale": Vector3(0.96, 0.96, 0.96),
+		"hull_color": "#8b9b7e", "hull_light_color": "#bfd1ad", "hull_dark_color": "#334235", "accent_color": "#d9ef6b", "engine_color": "#a5ff7c",
 	},
 	"peregrine": {
-		"name": "PEREGRINE-II",
-		"role": "游隼级重截击机",
-		"hull": 140.0,
-		"shield": 130.0,
-		"power": 120.0,
-		"shield_regen": 0.6,
-		"power_regen": 1.5,
-		"cargo": 30,
-		"price": 6800,
-		"trade_in": 3500,
+		"name": "PEREGRINE-II", "role": "游隼级重截击机", "class": "重型战机",
+		"manufacturer": "子午线航太", "description": "第一艘真正能扛火力的战斗升级；更厚的盾与三条货舱增量。",
+		"hull": 140.0, "shield": 130.0, "power": 120.0, "shield_regen": 0.6, "power_regen": 1.5, "cargo": 30,
+		"price": 6800, "trade_in": 3500, "speed_scale": 0.96, "turn_scale": 0.93, "visual_scale": Vector3(1.06, 1.06, 1.06),
+		"hull_color": "#8c7a95", "hull_light_color": "#c2afd0", "hull_dark_color": "#3d2e4c", "accent_color": "#ffb347", "engine_color": "#ffb36b",
+	},
+	"mule": {
+		"name": "MULE", "role": "轻型武装货船", "class": "货船",
+		"manufacturer": "维斯塔重工", "description": "入门货运路线。牺牲部分机动，换 55 格货舱与够用的自卫船体。",
+		"hull": 160.0, "shield": 120.0, "power": 95.0, "shield_regen": 0.2, "power_regen": 0.2, "cargo": 55,
+		"price": 8800, "trade_in": 3800, "speed_scale": 0.90, "turn_scale": 0.82, "visual_scale": Vector3(1.15, 1.15, 1.15),
+		"hull_color": "#a48a64", "hull_light_color": "#d8ba8e", "hull_dark_color": "#4b3b28", "accent_color": "#ffc45c", "engine_color": "#ffd08a",
+	},
+	"warden": {
+		"name": "WARDEN", "role": "重型护航截击机", "class": "重型战机",
+		"manufacturer": "OFA 军工", "description": "护航队标准重机：高船体、稳定护盾，速度略慢于同价轻型机。",
+		"hull": 180.0, "shield": 150.0, "power": 120.0, "shield_regen": 0.4, "power_regen": 0.8, "cargo": 25,
+		"price": 9800, "trade_in": 4200, "speed_scale": 0.96, "turn_scale": 0.92, "visual_scale": Vector3(1.12, 1.12, 1.12),
+		"hull_color": "#6f8398", "hull_light_color": "#a8bccc", "hull_dark_color": "#293848", "accent_color": "#ff7a45", "engine_color": "#ff9856",
 	},
 	"clydesdale": {
-		"name": "CLYDESDALE",
-		"role": "克莱兹代尔武装货船",
-		"hull": 200.0,
-		"shield": 150.0,
-		"power": 110.0,
-		"shield_regen": 0.4,
-		"power_regen": 1.0,
-		"cargo": 70,
-		"price": 11000,
-		"trade_in": 5200,
+		"name": "CLYDESDALE", "role": "克莱兹代尔武装货船", "class": "货船",
+		"manufacturer": "维斯塔重工", "description": "区域贸易主力。70 格货舱，船体 200，适合两站之间稳定跑货。",
+		"hull": 200.0, "shield": 150.0, "power": 110.0, "shield_regen": 0.4, "power_regen": 1.0, "cargo": 70,
+		"price": 11000, "trade_in": 5200, "speed_scale": 0.88, "turn_scale": 0.82, "visual_scale": Vector3(1.28, 1.28, 1.28),
+		"hull_color": "#7d806d", "hull_light_color": "#b7bca2", "hull_dark_color": "#3a3a2d", "accent_color": "#e2b85c", "engine_color": "#ffda87",
+	},
+	"courier": {
+		"name": "COURIER", "role": "高速邮船", "class": "货船",
+		"manufacturer": "翠鸟联合船坞", "description": "快递与轻量高价货的座驾：45 格舱位，航速接近截击机。",
+		"hull": 150.0, "shield": 155.0, "power": 140.0, "shield_regen": 0.5, "power_regen": 1.2, "cargo": 45,
+		"price": 12500, "trade_in": 5300, "speed_scale": 1.10, "turn_scale": 0.98, "visual_scale": Vector3(1.03, 1.03, 1.03),
+		"hull_color": "#628ca5", "hull_light_color": "#a1cce4", "hull_dark_color": "#234050", "accent_color": "#ffea7d", "engine_color": "#84e9ff",
+	},
+	"raptor": {
+		"name": "RAPTOR-X", "role": "多用途突击机", "class": "重型战机",
+		"manufacturer": "余烬动力", "description": "六向都能打的重战：均衡航速、30 格舱位与厚实护盾。",
+		"hull": 170.0, "shield": 160.0, "power": 130.0, "shield_regen": 0.6, "power_regen": 1.2, "cargo": 30,
+		"price": 13800, "trade_in": 5900, "speed_scale": 1.05, "turn_scale": 1.00, "visual_scale": Vector3(1.10, 1.10, 1.10),
+		"hull_color": "#9a6a52", "hull_light_color": "#d99f7d", "hull_dark_color": "#432d24", "accent_color": "#ff6a3d", "engine_color": "#ff8f57",
+	},
+	"prospector": {
+		"name": "PROSPECTOR", "role": "深空采矿船", "class": "货船",
+		"manufacturer": "深渣机械", "description": "矿工的长途工作船：85 格货舱、加固船体，适合边疆高价值矿货。",
+		"hull": 215.0, "shield": 165.0, "power": 115.0, "shield_regen": 0.3, "power_regen": 0.5, "cargo": 85,
+		"price": 14800, "trade_in": 6200, "speed_scale": 0.83, "turn_scale": 0.78, "visual_scale": Vector3(1.27, 1.27, 1.27),
+		"hull_color": "#9b8b52", "hull_light_color": "#d5c37c", "hull_dark_color": "#433c27", "accent_color": "#ffd34d", "engine_color": "#ffde79",
+	},
+	"tempest": {
+		"name": "TEMPEST-ER", "role": "远程火力截击机", "class": "重型战机",
+		"manufacturer": "子午线航太", "description": "大电容与高回充的远程炮台，船体与护盾全面强于 Peregrine。",
+		"hull": 190.0, "shield": 170.0, "power": 145.0, "shield_regen": 0.5, "power_regen": 1.8, "cargo": 25,
+		"price": 16500, "trade_in": 7000, "speed_scale": 0.98, "turn_scale": 0.91, "visual_scale": Vector3(1.14, 1.14, 1.14),
+		"hull_color": "#6d7ca8", "hull_light_color": "#a6b9ec", "hull_dark_color": "#2f3658", "accent_color": "#7bb8ff", "engine_color": "#7fa9ff",
+	},
+	"hermes": {
+		"name": "HERMES-R", "role": "高速竞速机", "class": "轻型战机",
+		"manufacturer": "极光竞速", "description": "为速度和连续冲刺而生：1.25 倍航速、1.18 倍转向，用装甲换机动。",
+		"hull": 145.0, "shield": 150.0, "power": 175.0, "shield_regen": 0.5, "power_regen": 2.0, "cargo": 25,
+		"price": 17600, "trade_in": 7300, "speed_scale": 1.25, "turn_scale": 1.18, "visual_scale": Vector3(0.95, 0.95, 0.95),
+		"hull_color": "#bb6c80", "hull_light_color": "#f0a9bb", "hull_dark_color": "#4e2430", "accent_color": "#ffc2dd", "engine_color": "#ff8cd4",
+	},
+	"packhorse": {
+		"name": "PACKHORSE", "role": "重型货运船", "class": "货船",
+		"manufacturer": "维斯塔重工", "description": "跨星域贸易的中坚。115 格货舱、260 船体，适合批量工业品。",
+		"hull": 260.0, "shield": 180.0, "power": 120.0, "shield_regen": 0.3, "power_regen": 0.6, "cargo": 115,
+		"price": 18500, "trade_in": 7800, "speed_scale": 0.84, "turn_scale": 0.76, "visual_scale": Vector3(1.34, 1.34, 1.34),
+		"hull_color": "#80755f", "hull_light_color": "#c1b390", "hull_dark_color": "#393126", "accent_color": "#f1ba63", "engine_color": "#ffd38e",
+	},
+	"caravan": {
+		"name": "CARAVAN", "role": "商队护卫舰", "class": "货船",
+		"manufacturer": "翠鸟联合船坞", "description": "商队最爱：200 盾、230 船体、150 电容，还能装 80 格货。",
+		"hull": 230.0, "shield": 200.0, "power": 150.0, "shield_regen": 0.6, "power_regen": 1.2, "cargo": 80,
+		"price": 20500, "trade_in": 8600, "speed_scale": 0.95, "turn_scale": 0.87, "visual_scale": Vector3(1.25, 1.25, 1.25),
+		"hull_color": "#69878a", "hull_light_color": "#a7ced0", "hull_dark_color": "#2b3e40", "accent_color": "#ffd166", "engine_color": "#82ffe7",
+	},
+	"lancer": {
+		"name": "LANCER", "role": "装甲巡逻战机", "class": "重型战机",
+		"manufacturer": "OFA 军工", "description": "巡逻队的铁砧。船体 225、盾 185，转向较钝但耐打。",
+		"hull": 225.0, "shield": 185.0, "power": 135.0, "shield_regen": 0.5, "power_regen": 1.0, "cargo": 26,
+		"price": 21500, "trade_in": 9200, "speed_scale": 0.90, "turn_scale": 0.88, "visual_scale": Vector3(1.18, 1.18, 1.18),
+		"hull_color": "#6f7685", "hull_light_color": "#aab2c4", "hull_dark_color": "#30343e", "accent_color": "#ff8f4b", "engine_color": "#ffae6e",
+	},
+	"hauler": {
+		"name": "HAULER", "role": "重工业运输船", "class": "货船",
+		"manufacturer": "余烬动力", "description": "135 格重型货舱和高船体，慢但一趟能拉满工业品订单。",
+		"hull": 300.0, "shield": 200.0, "power": 130.0, "shield_regen": 0.4, "power_regen": 0.8, "cargo": 135,
+		"price": 25000, "trade_in": 10400, "speed_scale": 0.80, "turn_scale": 0.72, "visual_scale": Vector3(1.42, 1.42, 1.42),
+		"hull_color": "#967950", "hull_light_color": "#d8b984", "hull_dark_color": "#443422", "accent_color": "#ffb653", "engine_color": "#ffca7a",
+	},
+	"nova": {
+		"name": "NOVA-ARK", "role": "旗舰重型战机", "class": "重型战机",
+		"manufacturer": "翠鸟精工", "description": "常规战机的旗舰。240 船体、215 盾、165 电容，30 格舱位。",
+		"hull": 240.0, "shield": 215.0, "power": 165.0, "shield_regen": 0.8, "power_regen": 2.0, "cargo": 30,
+		"price": 27000, "trade_in": 11500, "speed_scale": 1.00, "turn_scale": 0.90, "visual_scale": Vector3(1.22, 1.22, 1.22),
+		"hull_color": "#7580b8", "hull_light_color": "#b5c1ff", "hull_dark_color": "#30345c", "accent_color": "#ffd86b", "engine_color": "#b0b3ff",
+	},
+	"aegis": {
+		"name": "AEGIS", "role": "护盾平台舰", "class": "旗舰",
+		"manufacturer": "极光药研·联合动力", "description": "310 护盾与全目录最高盾回充 +1.4/s，以机动换生存。",
+		"hull": 285.0, "shield": 310.0, "power": 155.0, "shield_regen": 1.4, "power_regen": 1.2, "cargo": 55,
+		"price": 30500, "trade_in": 12800, "speed_scale": 0.84, "turn_scale": 0.75, "visual_scale": Vector3(1.36, 1.36, 1.36),
+		"hull_color": "#5f89a5", "hull_light_color": "#a6d2e8", "hull_dark_color": "#223c50", "accent_color": "#77fff0", "engine_color": "#7affff",
+	},
+	"leviathan": {
+		"name": "LEVIATHAN", "role": "主力运输舰", "class": "货船",
+		"manufacturer": "维斯塔重工", "description": "170 格超大型货舱、360 船体。最慢的转向，单趟利润的王者。",
+		"hull": 360.0, "shield": 245.0, "power": 145.0, "shield_regen": 0.5, "power_regen": 1.0, "cargo": 170,
+		"price": 32500, "trade_in": 13500, "speed_scale": 0.78, "turn_scale": 0.68, "visual_scale": Vector3(1.50, 1.50, 1.50),
+		"hull_color": "#777a8f", "hull_light_color": "#bcc1d8", "hull_dark_color": "#333543", "accent_color": "#ffb56e", "engine_color": "#ffc884",
+	},
+	"specter": {
+		"name": "SPECTER", "role": "隐身高速攻击机", "class": "重型战机",
+		"manufacturer": "深渊工程院", "description": "1.12 倍速度与转向、0.9/2.0 回充；45 级最昂贵战机之一。",
+		"hull": 220.0, "shield": 245.0, "power": 180.0, "shield_regen": 0.9, "power_regen": 2.0, "cargo": 35,
+		"price": 38000, "trade_in": 15800, "speed_scale": 1.12, "turn_scale": 1.12, "visual_scale": Vector3(1.05, 1.05, 1.05),
+		"hull_color": "#4c5166", "hull_light_color": "#8d96b3", "hull_dark_color": "#1d2030", "accent_color": "#c38bff", "engine_color": "#b384ff",
+	},
+	"eidolon": {
+		"name": "EIDOLON", "role": "旗舰护航舰", "class": "旗舰",
+		"manufacturer": "子午线航太·深渊分部", "description": "全目录最贵：430 船体、305 盾、75 格舱位，能远航也能独立作战。",
+		"hull": 430.0, "shield": 305.0, "power": 185.0, "shield_regen": 1.0, "power_regen": 2.0, "cargo": 75,
+		"price": 48000, "trade_in": 20000, "speed_scale": 0.93, "turn_scale": 0.82, "visual_scale": Vector3(1.55, 1.55, 1.55),
+		"hull_color": "#68708d", "hull_light_color": "#b2bbdf", "hull_dark_color": "#292e45", "accent_color": "#ffe08a", "engine_color": "#ffe6a8",
 	},
 }
 
@@ -100,28 +218,6 @@ const UPGRADES: Dictionary = {
 	},
 }
 
-const COMMODITY_ORDER: Array[String] = ["water", "rations", "medicine", "ship_parts", "luxury", "light_arms"]
-const COMMODITIES: Dictionary = {
-	"water": {"name": "水", "code": "Water", "description": "外环前哨的硬通货。"},
-	"rations": {"name": "口粮", "code": "Food Rations", "description": "压缩配给，不奢侈但能填饱矿工。"},
-	"medicine": {"name": "药品", "code": "Pharmaceuticals", "description": "赫利俄斯采矿队常年短缺。"},
-	"ship_parts": {"name": "舰船零件", "code": "Ship Parts", "description": "外环便宜，工业枢纽回收价更高。"},
-	"luxury": {"name": "奢侈品", "code": "Luxury Goods", "description": "在矿工前哨能卖出高价。"},
-	"light_arms": {"name": "轻武器", "code": "Light Arms", "description": "合法民用防卫器材，价差不错。"},
-}
-
-# buy = player pays the base; sell = base pays the player.
-const MARKETS: Dictionary = {
-	"kepler7": {
-		"water": [14, 10], "rations": [24, 18], "medicine": [90, 72],
-		"ship_parts": [78, 62], "luxury": [220, 175], "light_arms": [150, 120],
-	},
-	"helios": {
-		"water": [48, 38], "rations": [56, 45], "medicine": [168, 134],
-		"ship_parts": [50, 40], "luxury": [340, 272], "light_arms": [232, 186],
-	},
-}
-
 const SUPPLY_ORDER: Array[String] = ["shield_battery", "nanobot", "countermeasure", "javelin", "eraser", "stalker"]
 const SUPPLIES: Dictionary = {
 	"shield_battery": {"name": "护盾电池", "price": 140, "kind": "consumable", "max": 5, "description": "F：立即 +55 护盾并让离线盾上线"},
@@ -146,13 +242,13 @@ const _TEMPLATES: Dictionary = {
 	"kepler7": [
 		{
 			"type": "clear", "title": "清剿巡逻队",
-			"brief": "碎石带入口出现一支掠夺者巡逻队。清除全部三机后回开普勒-7 交付。",
+			"brief": "碎石带入口出现一支掠夺者巡逻队。清除全部三机后回{station}交付。",
 			"slots": [0, 1, 2], "target_slot": -1, "required": 3,
 			"reward": 1600, "rep_reward": 0.08, "mission_item": "", "difficulty": 1,
 		},
 		{
 			"type": "recovery", "title": "回收失窃的黑匣",
-			"brief": "击毁携带导航记录仪的 2 号掠夺者，按 B 牵引黑匣，带回开普勒-7。",
+			"brief": "击毁携带导航记录仪的 2 号掠夺者，按 B 牵引黑匣，带回{station}。",
 			"slots": [1, 2, 3], "target_slot": 2, "required": 1,
 			"reward": 2300, "rep_reward": 0.10, "mission_item": BLACKBOX_ITEM, "difficulty": 2,
 		},
@@ -166,13 +262,13 @@ const _TEMPLATES: Dictionary = {
 	"helios": [
 		{
 			"type": "clear", "title": "清理矿道掠夺者",
-			"brief": "赫利俄斯外环的三机编队正在骚扰运输线，清掉后回前哨交付。",
+			"brief": "外环的三机编队正在骚扰运输线，清掉后回{station}交付。",
 			"slots": [1, 2, 3], "target_slot": -1, "required": 3,
 			"reward": 1800, "rep_reward": 0.08, "mission_item": "", "difficulty": 1,
 		},
 		{
 			"type": "recovery", "title": "夺回地质记录仪",
-			"brief": "2 号掠夺者带着地质勘探黑匣。击毁并牵引回收，回赫利俄斯前哨交付。",
+			"brief": "2 号掠夺者带着地质勘探黑匣。击毁并牵引回收，回{station}交付。",
 			"slots": [0, 2, 4], "target_slot": 2, "required": 1,
 			"reward": 2700, "rep_reward": 0.10, "mission_item": BLACKBOX_ITEM, "difficulty": 2,
 		},
@@ -181,6 +277,26 @@ const _TEMPLATES: Dictionary = {
 			"brief": "赤隼和 3 号机一起出现。赏金只要求击毁赤隼（槽位 4）。",
 			"slots": [3, 4], "target_slot": 4, "required": 1,
 			"reward": 3600, "rep_reward": 0.12, "mission_item": "", "difficulty": 3,
+		},
+	],
+	"frontier": [
+		{
+			"type": "clear", "title": "自由港护航清扫",
+			"brief": "自由港外围的三机掠夺队威胁商队。清除后回{station}结账。",
+			"slots": [0, 1, 2], "target_slot": -1, "required": 3,
+			"reward": 2100, "rep_reward": 0.08, "mission_item": "", "difficulty": 1,
+		},
+		{
+			"type": "recovery", "title": "追回走私记录仪",
+			"brief": "目标 2 号机携带着黑匣。击毁、按 B 牵引，回{station}交给掮客。",
+			"slots": [1, 2, 4], "target_slot": 2, "required": 1,
+			"reward": 3000, "rep_reward": 0.10, "mission_item": BLACKBOX_ITEM, "difficulty": 2,
+		},
+		{
+			"type": "assassinate", "title": "灰区悬赏 · 赤隼",
+			"brief": "赤隼（槽位 4）与 3 号护航出现在自由港外。只计赤隼，回{station}领赏。",
+			"slots": [3, 4], "target_slot": 4, "required": 1,
+			"reward": 4000, "rep_reward": 0.12, "mission_item": "", "difficulty": 3,
 		},
 	],
 }
@@ -192,6 +308,30 @@ static func station_title(station_id: String) -> String:
 
 static func station_code(station_id: String) -> String:
 	return String(STATIONS.get(station_id, {}).get("code", station_id))
+
+
+static func system_id_for_station(station_id: String) -> String:
+	return String(STATIONS.get(station_id, {}).get("system_id", "kepler"))
+
+
+static func system_title(system_id: String) -> String:
+	return String(UniverseCatalog.SYSTEMS.get(system_id, {}).get("title", system_id))
+
+
+static func system_code(system_id: String) -> String:
+	return String(UniverseCatalog.SYSTEMS.get(system_id, {}).get("code", system_id))
+
+
+static func base_kind_text(station_id: String) -> String:
+	return String(STATIONS.get(station_id, {}).get("kind", "基地"))
+
+
+static func faction_name(faction_id: String) -> String:
+	return String(FACTIONS.get(faction_id, {}).get("name", faction_id))
+
+
+static func market_items(station_id: String) -> Array:
+	return (MARKETS.get(station_id, {}) as Dictionary).keys()
 
 
 static func ship(ship_id: String) -> Dictionary:
@@ -220,12 +360,15 @@ static func is_mission_item(item_id: String) -> bool:
 static func compute_fit(ship_id: String, upgrades: Dictionary) -> Dictionary:
 	var frame: Dictionary = ship(ship_id)
 	var fit: Dictionary = {
+		"ship_id": ship_id,
 		"hull": float(frame["hull"]),
 		"shield": float(frame["shield"]),
 		"power": float(frame["power"]),
 		"shield_regen": float(frame["shield_regen"]),
 		"power_regen": float(frame["power_regen"]),
 		"cargo": int(frame["cargo"]),
+		"speed_scale": float(frame.get("speed_scale", 1.0)),
+		"turn_scale": float(frame.get("turn_scale", 1.0)),
 	}
 	for upgrade_id: String in UPGRADE_ORDER:
 		if not bool(upgrades.get(upgrade_id, false)):
@@ -267,7 +410,8 @@ static func starter_mission() -> Dictionary:
 
 static func make_offers(station_id: String, job_serial: int) -> Array:
 	var result: Array = []
-	var templates: Array = _TEMPLATES.get(station_id, [])
+	var profile: String = String(STATIONS.get(station_id, {}).get("job_profile", station_id))
+	var templates: Array = _TEMPLATES.get(profile, _TEMPLATES["frontier"])
 	var station_issuer: String = String(STATIONS.get(station_id, {}).get("issuer", "ofa"))
 	for offset: int in templates.size():
 		var index: int = (job_serial + offset) % templates.size()
@@ -276,6 +420,7 @@ static func make_offers(station_id: String, job_serial: int) -> Array:
 		offer["id"] = "%s-%s-%d" % [station_id, String(offer["type"]), job_serial + offset]
 		offer["issuer_station"] = station_id
 		offer["issuer_faction"] = station_issuer
+		offer["brief"] = String(offer.get("brief", "")).replace("{station}", station_title(station_id))
 		offer["progress"] = 0
 		offer["mission_item_collected"] = false
 		result.append(offer)
