@@ -80,7 +80,7 @@
 - 上游许可证的 “not sold on Unity Asset Store” 条款已保留在 `THIRD_PARTY_NOTICES.md`。本项目未打包任何上游二进制资产。
 - 最终使用 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；它的 `editor_data\export_templates\4.7.2.stable` 自带 Windows 模板。`build/STARFALL.exe` 用这个 console exe 导出，实际启动后以 0 退出并产出 `--capture-mode=title` 截图；没有再把 4.6 模板的产物当作交付物。
 - 导出 exe 在重定向 stdio 跑自动截图时仍会打几条 `user://logs` / 根证书读取告警（无视觉或玩法影响，退出码 0、截图成功），通过资源管理器双击没有控制台窗口。源工程和自动测试没有这些告警。
-- 流程教训来自 `godot-procedural-arpg` SKILL：别用没有超时的直连管道；引擎参数和游戏参数必须分清 `--` 边界；每次改动补“import/解析日志干净 + 全量自动测试 + 截图实际看”三套证据，并先确认目标 Godot 版本。
+- 流程教训来自 `godot-game-dev` SKILL（原名 `godot-procedural-arpg`）：别用没有超时的直连管道；引擎参数和游戏参数必须分清 `--` 边界；每次改动补“import/解析日志干净 + 全量自动测试 + 截图实际看”三套证据，并先确认目标 Godot 版本。
 - 手感回归指标已固化在测试里：力/力矩/50 Hz/稳态速度/角速度/旧版阻尼因子/横移轴平滑；真实 RigidBody3D 4 秒满油门实测约 99.4 m/s、1 秒滑行后约 14.0 m/s；相机 look-ahead 的两个方向用屏幕投影实测。
 
 ## 渲染平滑：A/D 横移时“只有自己的飞船在抽”

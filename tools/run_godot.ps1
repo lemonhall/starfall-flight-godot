@@ -7,7 +7,7 @@ param(
     [switch]$Headless
 )
 
-# Timeout-safe Windows launcher, adapted from the godot-procedural-arpg skill.
+# Timeout-safe Windows launcher, adapted from the godot-game-dev skill.
 # - Uses the console exe and redirects stdout/stderr to files (never an open pipe).
 # - Kills the full process tree on timeout and exits with 124.
 # - Engine flags go before the literal --, user arguments go after it.

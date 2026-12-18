@@ -60,7 +60,7 @@ cd E:\development\freelancer-flight-godot
 .\run_tests.ps1
 ```
 
-- 脚本使用 [tools/run_godot.ps1](tools/run_godot.ps1)（从 `godot-procedural-arpg` SKILL 的超时安全启动器搬来）：console exe、日志写文件、超时杀进程树，避免 Godot 卡死把外层也拖住。日志在 `tests/logs/`，不入库。
+- 脚本使用 [tools/run_godot.ps1](tools/run_godot.ps1)（从 `godot-game-dev` SKILL 的超时安全启动器搬来）：console exe、日志写文件、超时杀进程树，避免 Godot 卡死把外层也拖住。日志在 `tests/logs/`，不入库。
 - `tests/run_tests.gd`：原版参数数值 oracle、真实 RigidBody 4 秒加速/1 秒滑行实测、look-ahead 屏幕投影方向、飞行控制律、提前量、雷达坐标、真实炮口弹道、AI 火力、导弹、敌人击毁、掉落、靠港与维修、暂停/帮助、失败与重开。
 - `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向和武器清掉 5 架敌机，再飞回中继站靠港。新物理下实测 `state=victory, kills=5/5, 36.4s, shield=64, hull=100`。
 - `screenshots/title.png` 等七张图来自 **Godot 4.7.2** 实际 Forward+ 渲染（本机窗口实际抓图 1440×881；窗口受桌面可用高度裁切，UI 按锚点自适应，RTX 2070），已逐张看过中文排版、HUD 和战斗特效；导出的 exe 也跑过自动截图。
