@@ -1,3 +1,4 @@
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Godot = $env:GODOT_BIN,
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -12,5 +13,9 @@ if (-not (Test-Path -LiteralPath $Godot)) {
     throw "找不到 Godot 4.6：$Godot。请把它加入 PATH、设置 GODOT_BIN，或用 -Godot 指定完整路径。"
 }
 
-& $Godot --path $PSScriptRoot @ExtraArgs
+$arguments = @("--path", $PSScriptRoot)
+if ($null -ne $ExtraArgs) {
+    $arguments += $ExtraArgs
+}
+& $Godot @arguments
 exit $LASTEXITCODE
