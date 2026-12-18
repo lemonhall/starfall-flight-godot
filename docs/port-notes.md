@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.6.0 当前结果：单元 + 场景 **1292 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.7.0 当前结果：单元 + 场景 **1668 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -202,3 +202,12 @@
 - HudView右栏加“炮塔自动追踪 N/M 门 · 锁敌中/装备商炮塔位”；BaseMenu装备商在硬点后加“炮塔位 // TURRET SOCKETS”区域/共享库存安装按钮/已装卸下/状态；capture modes `turrets`（买粒子装炮塔→free patrol→自动开火8帧）与`outfitting`（滚动到硬点与炮塔区）。
 - 验收：纯21船socket1..4+旧全部硬点；runtime`_test_turret_combat`完整（见README/文档）；1292断言0失败；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；21张截图1440x900（新增turrets+重拍outfitting等）；本地exe冒烟（尺寸见提交说明，exe不上传/无release）；tag v2.6.0。
 - 下一轮：独立船模/专属炮位或10级武器/卖回/导弹硬点/手动炮塔视角；派系动态（移动巡逻舰/通缉/贿赂/商船护航）与星域扩量/终局仍P1。
+
+## 边疆扩容（v2.7.0）
+
+完整新域/基地表/验收见 [frontier-expansion-design.md](frontier-expansion-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- `UniverseCatalog`: SYSTEM_ORDER+4 =>12；SYSTEMS增 frostveil(霜幕,HELIOS,map .91,.78)/lazarus(拉撒路深井,FRONTIER,.14,.82)/mycelia(菌穹,HELIOS,.12,.25)/zenith(天顶,OFA,.66,.94)各完整色板/描述/neighbors；abyss.neighbors追加frostveil；内部边frostveil↔abyss/lazarus/zenith；lazarus↔mycelia；mycelia↔zenith。只通过Abyss接旧世界→旧最短路径/Kepler→Aurora三跳不变；Kepler→Zenith≥5跳经Abyss/Frostveil。_BASE_ROWS追加16行：frostveil_anchor/whiteout_lab/glass_harbor/riven_dock；lazarus_pit/gravewind/pale_harvest/echo_quay；mycelia_core/spore_bloom/lichen_lab/amber_vault；zenith_spire/crown_yard/halo_exchange/aurora_archive；复用helios/kepler7/frontier job profiles与mining/hi_tech/frontier/industrial/agri/luxury/research市场profile/中文名/code/kind；_build_all自动生成位置/市场/每域4基地/新巡查哨/12环17点航道/门/BFS；商品仍24、船21。
+- `StarMap`页脚改动态`%02d SYSTEMS`→12；4新map_pos避让原节点（850x560画布/142x54按钮）；星图顶部统计动态12/48。tests纯galaxy count改12/48+新增新4域/16基地/市场/任务/门/路线断言；星图按钮8→12；新增`_test_frontier_expansion`（Kepler→abandon→plan zenith_spire路线≥6经abyss/frostveil→真实门跳≥5→到zenith/nav zenith_spire→停靠→docked/当前4基地/市场≥6货/6任务/装备页6合同→trade/bar/equipment三页渲染）。旧循环自动覆盖新域/基地 → 1668断言0失败。
+- 验收：bot仍victory3/3/2900CR/136/115/84.6%/37.5s；21张1440x900窗口模式重拍（starmap12节点/48基地/新边疆色/路线/详情正常）；本地exe冒烟`--capture-mode=starmap`（尺寸见frontier-expansion-design/现场日志）；exe不上传/无release，tag v2.7.0。
+- 未做：仍<原版40+/100+；新4域只复用现有商品/船/任务模板、无专属敌人/独立主线；终局仍Abyss，新增天顶无后日谈/终局玩法。下一轮v2.8首选后日谈/深空危机终局循环。

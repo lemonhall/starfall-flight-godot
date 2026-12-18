@@ -329,7 +329,7 @@ func _draw_map_canvas() -> void:
 	_map_canvas.draw_string(_font_mono, Vector2(46, 33), "CURRENT", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(CYAN, 0.9))
 	_map_canvas.draw_circle(Vector2(148, 28), 5.0, AMBER)
 	_map_canvas.draw_string(_font_mono, Vector2(160, 33), "SELECTED / ROUTE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(AMBER, 0.9))
-	_map_canvas.draw_string(_font_mono, Vector2(22, _map_canvas.size.y - 20), "GALACTIC GATE GRAPH  //  08 SYSTEMS  //  CLICK A NODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.5, 0.68, 0.8, 0.75))
+	_map_canvas.draw_string(_font_mono, Vector2(22, _map_canvas.size.y - 20), "GALACTIC GATE GRAPH  //  %02d SYSTEMS  //  CLICK A NODE" % UniverseCatalog.SYSTEM_ORDER.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.5, 0.68, 0.8, 0.75))
 
 
 func _refresh_detail() -> void:

@@ -135,7 +135,15 @@ func _test_career_catalog() -> void:
 			min_buy = mini(min_buy, int(row[0]))
 			max_sell = maxi(max_sell, int(row[1]))
 		_check(listings >= 3 and max_sell > min_buy, "%s is listed at multiple bases with at least one profitable spread" % commodity_id)
-	_check(CareerCatalog.COMMODITY_ORDER.size() == 24 and CareerCatalog.STATION_ORDER.size() == 32 and UniverseCatalog.SYSTEM_ORDER.size() == 8, "galaxy has 8 systems, 32 bases and 24 goods")
+	_check(CareerCatalog.COMMODITY_ORDER.size() == 24 and CareerCatalog.STATION_ORDER.size() == 48 and UniverseCatalog.SYSTEM_ORDER.size() == 12, "galaxy has 12 systems, 48 bases and 24 goods")
+	_check(UniverseCatalog.SYSTEM_ORDER.slice(8) == ["frostveil", "lazarus", "mycelia", "zenith"], "the frontier expansion adds Frostveil, Lazarus, Mycelia and Zenith after Abyss")
+	for frontier_system: String in ["frostveil", "lazarus", "mycelia", "zenith"]:
+		var frontier_bases: Array[String] = UniverseCatalog.bases_in_system(frontier_system)
+		_check(frontier_bases.size() == 4 and UniverseCatalog.gate_neighbors(frontier_system).size() >= 2, "%s has four new bases and at least two connecting gates" % frontier_system)
+		for frontier_base: String in frontier_bases:
+			_check(CareerCatalog.market_items(frontier_base).size() >= 6 and not CareerCatalog.make_offers(frontier_base, 0).is_empty(), "%s provides a local market and six-job board" % frontier_base)
+	_check(UniverseCatalog.gate_neighbors("abyss").has("frostveil") and UniverseCatalog.find_route("kepler", "zenith").size() >= 6, "new frontier cluster is reachable from Kepler only through the long Abyss route")
+	_check(UniverseCatalog.find_route("kepler", "aurora") == ["kepler", "meridian", "halcyon", "aurora"], "expanded frontier leaves the original Kepler→Aurora shortest route unchanged")
 	for commodity_id: String in ["water", "rations", "medicine", "luxury", "light_arms"]:
 		_check(int(CareerCatalog.market_price("helios", commodity_id)[1]) > int(CareerCatalog.market_price("kepler7", commodity_id)[0]), "%s can be bought low at Kepler and sold high at Helios" % commodity_id)
 	_check(int(CareerCatalog.market_price("kepler7", "ship_parts")[1]) > int(CareerCatalog.market_price("helios", "ship_parts")[0]), "ship parts can be bought low at Helios and sold high at Kepler")
@@ -355,6 +363,7 @@ func _test_runtime() -> void:
 	await _test_living_universe(game, player)
 	await _test_hardpoint_outfitting(game, player)
 	await _test_turret_combat(game, player)
+	await _test_frontier_expansion(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1230,7 +1239,7 @@ func _test_galaxy_foundation(game: Node, player: PlayerShip) -> void:
 	var star_map: StarMap = game.get("star_map")
 	game.call("open_star_map")
 	await process_frame
-	_check(game.get("state") == "star_map" and star_map.visible and not player.controls_enabled and star_map._system_buttons.size() == 8, "M opens the eight-system star map and freezes flight controls")
+	_check(game.get("state") == "star_map" and star_map.visible and not player.controls_enabled and star_map._system_buttons.size() == 12, "M opens the twelve-system star map and freezes flight controls")
 	_check(_near(game.get("station").global_position.distance_to(home_positions["kepler7"]), 0.0), "star map does not rebuild the current system")
 	_check(bool(game.call("plan_route_to_system", "aurora", "aurora_resort")), "star map plans a route across systems with a destination base")
 	var planned_route: Array[String] = game.get("travel_route").duplicate()
@@ -2009,3 +2018,36 @@ func _test_turret_combat(game: Node, player: PlayerShip) -> void:
 	_check(bool(game.call("base_buy_ship", "peregrine")) and (game.get("turret_loadout") as Array).size() == 2 and String((game.get("turret_loadout") as Array)[0]) == "particle" and String((game.get("turret_loadout") as Array)[1]).is_empty() and player.turret_loadout.size() == 2 and player.installed_turrets().size() == 1, "switching to 2-turret Peregrine keeps the armed turret and adds an empty socket")
 	_check(bool(game.call("base_buy_weapon", "tachyon")) and bool(game.call("base_install_turret", 1, "tachyon")) and player.installed_turrets().size() == 2, "Peregrine's second turret socket accepts a newly purchased Tachyon")
 	_check(bool(game.call("base_buy_ship", "kestrel")) and (game.get("turret_loadout") as Array).size() == 1 and String((game.get("turret_loadout") as Array)[0]) == "particle" and player.installed_turrets().size() == 1 and int((game.get("weapon_inventory") as Dictionary).get("tachyon", 0)) == 1, "switching back to 1-turret Kestrel keeps Particle turret and returns overflow Tachyon turret to inventory")
+
+
+func _test_frontier_expansion(game: Node, player: PlayerShip) -> void:
+	print("-- frontier expansion: 12-system map, new markets and long-haul travel")
+	game.call("start_game", false)
+	await physics_frame
+	_check(UniverseCatalog.SYSTEM_ORDER.size() == 12 and CareerCatalog.STATION_ORDER.size() == 48, "runtime catalog exposes 12 systems and 48 bases")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "abandon intro for the new frontier long-haul test")
+	game.call("leave_base")
+	await physics_frame
+	_check(bool(game.call("plan_route_to_system", "zenith", "zenith_spire")), "star map plans a route to the new Zenith crown world")
+	var planned: Array[String] = (game.get("travel_route") as Array).duplicate()
+	_check(planned.size() >= 6 and planned[0] == "kepler" and planned[-1] == "zenith" and planned.has("abyss") and planned.has("frostveil"), "Kepler→Zenith route runs through Abyss and Frostveil (at least five jumps)")
+	var jumps: int = await _follow_planned_route(game, player)
+	_check(jumps >= 5 and String(game.get("current_system_id")) == "zenith" and String(game.get("nav_station_id")) == "zenith_spire", "real gate jumps traverse into the new Zenith system with navigation set to Zenith Spire")
+	var spire: RelayStation = game.call("get_station_by_id", "zenith_spire")
+	player.global_position = spire.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "docked" and String(game.get("docked_station_id")) == "zenith_spire", "docking at new base Zenith Spire opens its services")
+	_check((game.call("get_current_bases") as Array).size() == 4 and CareerCatalog.market_items("zenith_spire").size() >= 6 and (game.call("get_offers_for_station", "zenith_spire") as Array).size() == 6, "new Zenith system loads four bases, a local market and six contracts")
+	var base_menu: BaseMenu = game.get("base_menu")
+	base_menu._set_tab("trade")
+	await process_frame
+	_check(base_menu._content.get_child_count() > 2 and base_menu._status.text.is_empty(), "new base trade tab renders dynamic rows without error")
+	base_menu._set_tab("bar")
+	await process_frame
+	_check(base_menu._content.get_child_count() > 2, "new base bar renders its campaign pointer and job board")
+	base_menu._set_tab("equipment")
+	await process_frame
+	_check(base_menu._content.get_child_count() > 10 and String((game.get("active_mission") as Dictionary).get("type", "")).is_empty(), "new base equipment tab renders supplies, upgrades, hardpoints and turret socket")

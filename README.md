@@ -11,6 +11,7 @@
 7. **活世界（v2.4.0）**：每星域有阵营巡查哨与分辖区违禁品扫描/没收/罚款；自由飞行40秒随机遭遇两架掠夺者巡逻；每4周期确定性供给冲击与“银河快讯”；巡查哨HUD标记与禁运货红标。见 [活世界设计](docs/living-universe-design.md)。
 8. **武器硬点与逐炮改装（v2.5.0）**：每艘船4–12个硬点；装备商逐门买炮入库、安装/替换/换组/卸下；1–4火控组可混装，单次开火逐炮按各自型号伤害/弹速/射程/耗电/材质从自己炮口发射；Kestrel 8硬点默认保持双光子/脉冲/粒子/快子；硬点与库存存档、换船保留。见 [硬点设计](docs/hardpoints-design.md)。
 9. **独立炮塔/自动追踪（v2.6.0）**：每船1–4个独立炮塔位，装备商共享武器库存可装/卸；炮塔头独立旋转、自动锁敌/提前量、射程×1.1、按炮种耗主电容开火；巡航停火、无目标不射；HUD炮塔/锁敌状态；炮塔位存档与换船保留。见 [炮塔设计](docs/turrets-design.md)。
+10. **边疆扩容（v2.7.0）**：星域 **8→12**、基地 **32→48**（+50%）；新增霜幕 Frostveil、拉撒路深井 Lazarus、菌穹 Mycelia、天顶 Zenith 四星域各4基地，从Abyss后的远端集群接入，旧8星域最短路径/价格不变；12节点星图与全服务/动态市场/任务板自动覆盖。见 [边疆扩容设计](docs/frontier-expansion-design.md)。
 
 飞行层按上游 C# / prefab 还原；上游只有飞控示例，没有战斗或生涯系统。详细对照、数值来源和边界见 [战斗设计](docs/combat-design.md) 与 [生涯设计](docs/career-design.md)。
 
@@ -58,21 +59,21 @@ cd E:\development\freelancer-flight-godot
 - **船商**：v2.0 扩为 **21 艘**，按价格从0到48,000：4艘轻型战机（Kestrel-IX、Swift-Arrow、Talon-III、Hermes-R）、7艘重型战机（Peregrine-II、Warden、Raptor-X、Tempest-ER、Lancer、Nova-Ark、Specter）、8艘货船（Mule、Clydesdale、Courier、Prospector、Packhorse、Caravan、Hauler、Leviathan）、2艘旗舰（Aegis、Eidolon）。除船体/护盾/电容/回充/货舱外，真实带 `航速×`/`转向×` 倍率、各自色板与比例外观（Kestrel 1.0/1.0 为基准）；例子：Swift 1.20/1.20、货舱15；Leviathan 0.78/0.68、货舱170；Eidolon 430船体/305盾/货舱75。旧船折价换购；买更便宜船会返还差额。`mass=100`、惯量和相机基准未改。
 - **发射坪**：离港/启动引擎（ESC）。没有合同时离港进入自由航行；有未完成合同时离港会把该合同从进度 0 重开（本切片不支持中途任务保存点）。
 
-### 星图、8 个星域与跳跃门（v2.0）
+### 星图、12 个星域与跳跃门（v2.0 起步8 → v2.7 扩容12）
 
-打开 **`M` 星图**：左边是 8 星域门图（当前青色、选中/航线琥珀色，点击节点查看），右边是选中星域的说明、控制势力、邻接与基地目录；每行基地有“设导航/飞往”，也有“规划航线到本星域”。底部显示 `A → B → C · N 次跃迁`。从基地菜单侧栏“星图导航 [M]”也能打开；星图打开时飞控冻结，`M`/`Esc` 关闭。
+打开 **`M` 星图**：左边是 12 星域门图（当前青色、选中/航线琥珀色，点击节点查看），右边是选中星域的说明、控制势力、邻接与基地目录；每行基地有“设导航/飞往”，也有“规划航线到本星域”。底部显示 `A → B → C · N 次跃迁`。从基地菜单侧栏“星图导航 [M]”也能打开；星图打开时飞控冻结，`M`/`Esc` 关闭。
 
-- **8 星域**：开普勒 Kepler Reach、子午 Meridian Core、苍翠 Verdant Belt、翠鸟 Halcyon Works、余烬 Ember Expanse、灰烬边疆 Cinder March、极光 Aurora Rim、深渊 Abyssal Reach。每星域 4 个基地（共 **32**），有各自的门邻接与天空/行星/太阳色板；切换时实际重建当前星域的基地和门节点并改变背景 shader。
+- **12 星域/48基地**：原8域 开普勒 Kepler Reach、子午 Meridian Core、苍翠 Verdant Belt、翠鸟 Halcyon Works、余烬 Ember Expanse、灰烬边疆 Cinder March、极光 Aurora Rim、深渊 Abyssal Reach；v2.7新增4域 **霜幕 Frostveil Drift（HELIOS）**、**拉撒路深井 Lazarus Deep（FRONTIER）**、**菌穹 Mycelia Vault（HELIOS）**、**天顶 Zenith Crown（OFA）**。新群只从 Abyss→Frostveil 接出并在新域内部成环（Frostveil↔Lazarus/Mycelia/Zenith）；Kepler→Aurora仍3跳、Kepler→Zenith≥5跳经Abyss/Frostveil。每星域4基地（共 **48**），有各自门邻接与天空/行星/太阳色板；16个新基地由现有职业/市场 profile 自动生成6类合同/动态库存/五区服务/巡查哨/12环贸易航道；原8域数据/价格/最短路径不变。
 - **星图航线**：选远端星域→规划；BFS 找门路径（例如 Kepler→Meridian→Halcyon→Aurora=3次跃迁）。HUD 顶栏 `T → 下一星域`、雷达/罗盘和跳跃门标记指向下一道门；到最终星域后自动指向你选的终点基地。当前星域内可点基地“设导航”，或在太空按 `T` 轮换本星域基地/取消跨星域航线。
 - **跳跃门**：每星域外围有对应的程序化门环（按门序号着色）。进入门 **140m** 显示 `E 跃迁 → 目标星域`；按 `E` 切换到目标星域（加载其4基地/门/背景，从返回门内侧230m出发）。**合同进行中不能跃迁**，先交付或放弃；旅行保留船、货、升级、信用点和声望。
 - **32 基地**：除 Kepler-7 中继站与 Helios 前哨，新增农业环、船坞、交易所、轨道城、光电厂、药研所、自由港、采矿站、精炼厂、动力厂、轨道井、度假环、商贸港、前哨、研究站、观测所等；每基地有本地市场与任务板（OFA/HELIOS/FRONTIER 三签发派系，任务模板含新 frontier 档）。装备商/船商全部基地可用。
-- 与 2003 原作相比：**结构上补齐了星图、门网络、多基地、多商品、多船型、旅行、动态库存、多形状任务与原创三幕主线的骨架**；但原版约40星域/100+基地，我们是8/32（详见 [星系地基设计](docs/galaxy-design.md) 的完整差异表），不是1:1复刻。NPC商船/随机经济事件、派系执法、独立舰船模型、炮塔和剩余派系仍属下一层。
+- 与 2003 原作相比：**结构上补齐了星图、门网络、多基地、多商品、多船型、旅行、动态库存、多形状任务、原创三幕主线、活世界、硬点/炮塔的骨架**；原版约40星域/100+基地，我们扩到 **12/48**（相对v2.6 +50%，相对原版仍约30%/45%，详见 [frontier-expansion-design.md](docs/frontier-expansion-design.md)），不是1:1复刻。NPC商船实际运输/派系移动追捕、独立船模/10级武器与后日谈终局仍属下一层。
 
 ### 巡航与贸易航道（v2.1）
 
 - **巡航引擎 `X`**：再按一次 X、受击、靠泊或进入星图/基地等关闭控制都会取消。启动约1.6秒spool到4×推力/极速，不占Shift加力槽，但**主炮和导弹离线**（尝试开火只出提示不耗弹）；HUD速度面板显示 `巡航 CRUISE ×N.N`。正常Kestrel100m/s基线和Shift1.9×短加力不变。
 - **贸易航道**：每星域沿4基地生成一条闭合二次曲线光环链，每段3环=共12个大型程序化环（青蓝框架+通量环+信标）。飞进46m宽的走廊并保持大致沿光环切线方向，会得到230m/s²、上限260m/s的沿航道加速；HUD显示 `贸易航道 BOOST`。离开走廊/失配（或速度反向）即无加速。它不会自动接管转向：更像“光环加速走廊”，不是原版完整自动载具。
-- 每星域一个环，所以8星域都有；切星域时和基地/门一起重建。导航/战斗规则不变，巡航中开火被禁用，受击/离港即解除。
+- 每星域一个环，所以12星域都有（新4域各由4基地自动生成12环/17点）；切星域时和基地/门一起重建。导航/战斗规则不变，巡航中开火被禁用，受击/离港即解除。
 
 ### 操作
 
@@ -114,15 +115,15 @@ cd E:\development\freelancer-flight-godot
 
 - `scripts/core/flight_model.gd`、`ship_dynamics.gd`、`scripts/camera/flight_camera_rig.gd`：已验收飞控/相机/50 Hz 物理；v2.0 只给非基准船加 `speed_scale/turn_scale`，Kestrel与敌人仍走旧基线。
 - `scripts/core/combat_catalog.gd`：三盾、四炮、三导弹、倍率、电容与消耗品数据。
-- `scripts/core/universe_catalog.gd`（新）：8星域/门图/色板、32基地行、24商品与7市场 profile、BFS 航线、按星域生成门坐标。
+- `scripts/core/universe_catalog.gd`（新）：v2.0起8星域/门图/色板、32基地行；v2.7扩为12星域/48基地行，仍24商品与7市场profile、BFS航线、按星域生成门坐标/航道/巡查哨。
 - `scripts/core/career_catalog.gd`：旧接口名代理到 UniverseCatalog；21船（四类）、五升级、六补给、4派系、9任务模板（kepler/helios/frontier 各3）、声望标签与容量计算。
 - `scripts/ship/player_ship.gd`：刚体飞控资源 + 当前炮组/电容/盾型/离线重启/消耗品；`max_hull/max_shield/max_weapon_energy` 等实例容量由 ship_id+升级驱动。
-- `scripts/ship/raider_ship.gd`、`scripts/game.gd`：敌机配装、任务槽位、掉落/牵引、三任务类型、声望、交易/升级/换船、存档、8星域节点加载、跳跃门、星图航线、死亡回港。
+- `scripts/ship/raider_ship.gd`、`scripts/game.gd`：敌机配装、任务槽位、掉落/牵引、六任务类型、声望、交易/升级/换船/硬点炮塔、存档、12星域节点加载、跳跃门、星图航线、死亡回港。
 - `scripts/world/jump_gate.gd`（新）：程序化门环/通量环/支杆/信标/门灯。
 - `scripts/world/trade_lane.gd`（新）：每星域闭环航道的12个程序化光环（框架、通量环、信标）。
 - `scripts/ui/base_menu.gd`（新）：全矢量程序化基地五区界面，动态行按钮，鼠标操作。
 - `scripts/ui/star_map.gd`（新）：8节点可点星图、选中/当前/航线高亮、基地目录与规划按钮。
-- `scripts/ui/hud.gd`、`hud_view.gd`：标题（继续/新航程；8星域/32基地/21舰船 manifest）、基地遮挡、动态任务面板、当前星域基地/门/航线标记、当前船/动态容量读数、结果面板。
+- `scripts/ui/hud.gd`、`hud_view.gd`：标题（继续/新航程；12星域/48基地/21舰船 manifest）、基地遮挡、动态任务面板、当前星域基地/门/航线标记、当前船/动态容量读数、结果面板。
 - `scripts/ship/engine_trails.gd`、`scripts/world/`、`shaders/`、`scripts/audio/`：尾迹、程序化模型/碎石/基地/门环、天空/行星与合成音频。基地复用同一 RelayStation 程序化模型（按基地表缩放 0.72–1.0）；JumpGate 独立门环节点。
 
 ## 验证
@@ -132,19 +133,20 @@ cd E:\development\freelancer-flight-godot
 ```
 
 - 启动/日志走 [tools/run_godot.ps1](tools/run_godot.ps1)（来自 `godot-game-dev` SKILL）：console exe、落盘日志、超时杀进程树。日志 `tests/logs/` 不入库。
-- `tests/run_tests.gd`：**1292 项断言，0 失败**（60 fps process / 50 Hz 物理）。覆盖：
+- `tests/run_tests.gd`：**1668 项断言，0 失败**（60 fps process / 50 Hz 物理）。覆盖：
   - 飞控：原版数值 oracle、50 Hz 阻尼、真实 RigidBody 4 秒加速/1 秒滑行、A/D 插值平滑二阶差分最大 0.187 px、相机 look-ahead 屏幕方向。
   - 战斗：手动提前量压 lead 命中 / 偏 200px 脱靶 / 离轴 24° 汇聚命中、三盾 ±20%、PULSE 破盾不溢出/船体1点、电容耗尽/回充/换炮不重置、护盾 8s 重启、F/G 消耗品/满值不浪费、Eraser→Javelin 两段、库存不串、来袭导弹/C 反制。
   - 生涯：商品两地买卖与利润（水 +120/5件、舰船零件 +60/5件）、钱/舱位不足拒绝、五项升级扣款/前置/实际容量、六种补给与上限、维修 160 CR、三船换购/折价/容量、三类任务真实槽位/进度/交付/错误基地、黑匣掉落+牵引、声望奖励/失败/击杀/贿赂门槛、基地服务冻结与离港重开、死亡保留/清空规则、标题继续/新航程、临时存档全字段往返。
-  - **星系地基**：8星域/32基地/24商品/21船的数量与分布；每商品多基地挂牌且 buy>sell、至少一条跨基地正价差；home 旧价保留；8星域4基地与对称门边；每星域BFS可达；21船价格升序/四类/外形与操控倍率；星图8按钮/规划/关闭恢复；active contract 禁跃迁；Kepler→Meridian→Halcyon→Aurora 三次真实门跳并逐跳核对当前星域/4基地/门数/落点/终点基地；远端基地靠港、本地市场购买、`current_system_id` 存档/读档恢复；Swift→Hermes→Clydesdale真实换船后 speed/turn/visual/cargo 与 mass/inertia 基线。
+  - **星系地基**：12星域/48基地/24商品/21船的数量与分布（v2.7新增Frostveil/Lazarus/Mycelia/Zenith四域16基地、各≥4基地/6商品/6任务/门邻接、Abyss接入口、旧Kepler→Aurora三跳路径不变、Kepler→Zenith≥6系统经过Abyss/Frostveil）；每商品多基地挂牌且 buy>sell、至少一条跨基地正价差；home 旧价保留；8星域4基地与对称门边；每星域BFS可达；21船价格升序/四类/外形与操控倍率；星图12按钮/规划/关闭恢复；active contract 禁跃迁；Kepler→Meridian→Halcyon→Aurora 三次真实门跳并逐跳核对当前星域/4基地/门数/落点/终点基地；远端基地靠港、本地市场购买、`current_system_id` 存档/读档恢复；Swift→Hermes→Clydesdale真实换船后 speed/turn/visual/cargo 与 mass/inertia 基线。
   - **旅行补完**：每星域12环/17路径点/4基地与切线归一化；巡航初始off；112帧后spool>0.95且速度>125（超过普通100的1.35×）；巡航中主炮与导弹都不出弹、不耗能量；受击取消、再按X可重启、关闭控制清状态；贸易航道36子节点（12环×3件），沿切线在走廊60帧lane_boost曾激活且峰值>125m/s，移出走廊后归0。
   - **动态经济**：新航程全基地/本地货stock24、quotes==静态基线、buy>sell；Kepler买5水扣70/stock19/买价14→15，库存不够的买20拒绝；BaseMenu动态扣款/状态“现价/库存18”；Helios卖5水+190/stock29、报价[46,36]；stock70卖5拒绝、卖2到72再卖1拒绝；奢侈品stock3买5拒绝、买3到stock0、0库存报价升、再买1拒绝；advance_markets(1) 0→5、ticks1、报价降；再12tick stock≥21且≤24/ticks13/quote回落；全市场stock0..72、spread>0；存档恢复water7/luxury31/ticks9/精确quote；缺市场字段的v1旧档加载为credits2222/ticks0/stock24；galaxy三次门跳ticks+3。
-  - **任务/主线 v2.3**：全32基地6条offers各类型合法（delivery/escort同星域目的地/货物/时限/brief含目的港；patrol3航点110m/180s）；delivery接取占2格sealed_case→目的港交付发1900→第二次时限到0.05失败alive/扣0.12/清货/不修77船体→R回Kepler；escort占1格escort_core+3敌required0→未清敌到目的港仍成功发2700；patrol无敌人3航点依序到点→到点后目标变返航→回Kepler发2200；campaign6段逐段：I-1跨域速递1跳/active+cargo保留/market+1→Meridian Tech stage1；I-2 target2黑匣→stage2；II-1 escort跨多跳/到cinder重刷[0,1,2]→stage3；II-2[3,4]杀3不推进杀4推进→stage4；自由飞Abyss Watch→III-1 patrol3点→stage5；III-2[1,4]终局→stage6/9500/campaign_complete/档案完成；campaign_stage存读档保留。
-  - **活世界 v2.4**：纯规则：OFA禁light_arms/counterfeit、HELIOS禁tobacco、FRONTIER只禁alien_artifacts；8星域各1座faction一致320m巡查哨；runtime：Kepler OFA巡查哨带light_arms2+water3→轻武器/仿制软件类违禁没收、水保留、credits1000→850、ofa−0.08、scan_result seized、飞行员存活；cooldown重置后water3清关→cargo/credits/声望不变；自由飞行空合同设timer0.05等4帧→2掠夺者[0,1]生成、target非空、kill_goal0；advance_world(4)→ticks4/快讯周期#4/至少一本地库存偏离24；save→reset→load恢复ticks4、快讯文本、精确post-event stock map。
+  - **任务/主线 v2.3**：全48基地6条offers各类型合法（delivery/escort同星域目的地/货物/时限/brief含目的港；patrol3航点110m/180s）；delivery接取占2格sealed_case→目的港交付发1900→第二次时限到0.05失败alive/扣0.12/清货/不修77船体→R回Kepler；escort占1格escort_core+3敌required0→未清敌到目的港仍成功发2700；patrol无敌人3航点依序到点→到点后目标变返航→回Kepler发2200；campaign6段逐段：I-1跨域速递1跳/active+cargo保留/market+1→Meridian Tech stage1；I-2 target2黑匣→stage2；II-1 escort跨多跳/到cinder重刷[0,1,2]→stage3；II-2[3,4]杀3不推进杀4推进→stage4；自由飞Abyss Watch→III-1 patrol3点→stage5；III-2[1,4]终局→stage6/9500/campaign_complete/档案完成；campaign_stage存读档保留。
+  - **活世界 v2.4**：纯规则：OFA禁light_arms/counterfeit、HELIOS禁tobacco、FRONTIER只禁alien_artifacts；12星域各1座faction一致320m巡查哨；runtime：Kepler OFA巡查哨带light_arms2+water3→轻武器/仿制软件类违禁没收、水保留、credits1000→850、ofa−0.08、scan_result seized、飞行员存活；cooldown重置后water3清关→cargo/credits/声望不变；自由飞行空合同设timer0.05等4帧→2掠夺者[0,1]生成、target非空、kill_goal0；advance_world(4)→ticks4/快讯周期#4/至少一本地库存偏离24；save→reset→load恢复ticks4、快讯文本、精确post-event stock map。
   - **硬点 v2.5**：纯：全21船hardpoint_count4..12/默认loadout长度/组0..3/Kestrel默认双光双脉冲双粒子双快子分布/4炮价格1200..3600；runtime：新档Kestrel8硬点空库存/组1双炮口；买Tachyon扣3600库存1、未知炮拒绝；装备页渲染；UI买Particle扣2400库存1；卸槽2光子回库存1、空槽再卸拒绝；库存Tachyon装槽2组1、player同步；零库存装槽3拒绝；槽3换组4次回组2/同步；UI卸Pulse回库存/装Particle到槽3组1/状态含火控组1；目标组选择器切1回0；离港后组1混装Photon+Tachyon+Particle=3门；一次开火3发不同family、shots+3、耗电6.8（100→93.2）；切已卸空的组3不发弹不耗能（88不变）；存档→改loadout/inventory→load精准恢复并重载player；旧v1档→7777/默认8炮/空库存；换Peregrine10保留8炮+2空槽/player10；换Swift6溢出2把Tachyon进库存/player6；旧1194断言全部保持。
   - **炮塔 v2.6**：纯：全21船turret_socket_count1..4（Kestrel1/Mule2/Clydesdale3/Aegis4）；runtime：新档Kestrel1空炮塔位无installed；买Particle入库1；非法位/零库存安装拒绝；装Particle槽0→粒子/库存清空/player同步/installed1；装备页卸载→库存粒子1/status已卸下、UI装回→库存空/status自动跟踪已启用；save/clear/load恢复炮塔+player；离Kepler设encounter timer0.05等6帧→2掠夺者[0,1]且target；炮塔自动发particle bolts≥1、shots增、电容<100、炮塔冷却>0；TurretHead0 quaternion离开rest；cruise=true等24帧→shots不再增，释放等10帧→恢复增；卸下回粒子1/空位再卸拒绝；重装→换Peregrine2炮塔位（粒子+空）/player2/installed1；买Tachyon装第2塔→installed2；换回Kestrel→turret_loadout1粒子/installed1/溢出Tachyon回库存1；旧1249断言全部保持。
-- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向/提前量、1–4 换炮、开火入口清掉 intro 3 机后回 Kepler 靠港。v2.6.0 实测：`state=victory kills=3/3 credits=2900 shots=136 hits=115 accuracy=84.6% time=37.5s wall_frames=1876`（默认Kestrel空炮塔位、组1双光子基线不变；只走intro，新任务/主线/遭遇/炮塔由断言驱动）。
-- `screenshots/`：**21 张**实际 Godot 4.7.2 Forward+ 抓图（1440×900）——20张旧图重拍 + 新增 `turrets`；画面含炮塔自动锁敌/自动开火与HUD“炮塔自动追踪 1/1 门·锁敌中”、装备商硬点1–8/炮塔位空槽安装按钮、主线入口+6任务板+银河快讯、巡查哨/查获通知、禁运红标、限时速递、动态报价、巡航/贸易航道、星图/门环等；逐张检查中文、按钮与滚动。本地导出 exe 也跑过 `--capture-mode=turrets` 炮塔战斗界面。
+  - **边疆 v2.7**：纯：12星域/48基地/24商品；四新星域顺序、每域4基地/≥2门、每基地≥6商品/6任务、Abyss→Frostveil唯一入口、Kepler→Zenith≥6系统、旧Kepler→Aurora仍`[kepler,meridian,halcyon,aurora]`；星系地基循环自动覆盖12域/48基地；runtime：新档Kepler→abandon→plan_route_to_system("zenith","zenith_spire")→planned≥6经abyss/frostveil→真实门跳≥5→到zenith/nav zenith_spire→停靠新基地zenith_spire→docked/当前4基地/市场≥6商品/装备店6合同→trade/bar/equipment三页渲染无错；旧1292断言全部保持，总1668。
+- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向/提前量、1–4 换炮、开火入口清掉 intro 3 机后回 Kepler 靠港。v2.7.0 实测：`state=victory kills=3/3 credits=2900 shots=136 hits=115 accuracy=84.6% time=37.5s wall_frames=1876`（默认Kestrel空炮塔位、组1双光子基线不变；只走intro，新任务/主线/遭遇/炮塔/新边疆由断言驱动）。
+- `screenshots/`：**21 张**实际 Godot 4.7.2 Forward+ 抓图（1440×900，窗口 `--resolution 1440x900`）——20张旧图重拍 + 新增 `turrets`；画面含 **`starmap` 12节点/48基地/24商品/21船与页脚12 SYSTEMS、新边疆 Frostveil/Lazarus/Mycelia/Zenith 节点与连线**、炮塔自动锁敌/自动开火与HUD“炮塔自动追踪 1/1 门·锁敌中”、装备商硬点1–8/炮塔位空槽安装按钮、主线入口+6任务板+银河快讯、巡查哨/查获通知、禁运红标、限时速递、动态报价、巡航/贸易航道、门环等；逐张检查中文、按钮与滚动。本地导出 exe 也跑过 `--capture-mode=starmap` 12域星图。
 - 复查记录：4.7.2 `--import` 日志无错误；全套断言 0 失败；自动通关 victory；导出 exe 退出 0 并产出 1440×900 截图。exe 不上传 GitHub（见上）。
 
 ## 手感校准与渲染平滑
@@ -155,14 +157,14 @@ A/D 横移的“只有自己飞船卡帧”已用物理插值修复：相机/尾
 
 ## 范围 / 未做的下一轮
 
-这是能完整循环的 Freelancer 向垂直切片，不是完整《自由枪骑兵》。v2.0 星系地基、v2.1旅行、v2.2动态经济、v2.3任务与主线、v2.4活世界、v2.5武器硬点与逐炮改装、v2.6独立炮塔都已落地。对照原版的全量差距与行级说明见 [星系地基设计 §5](docs/galaxy-design.md)、[旅行设计](docs/travel-design.md)、[经济设计](docs/economy-design.md)、[任务与主线设计](docs/missions-design.md)、[活世界设计](docs/living-universe-design.md)、[硬点设计](docs/hardpoints-design.md)、[炮塔设计](docs/turrets-design.md) 与 [逐轮对齐复盘/优先级](docs/alignment-review.md)。仍未做：
+这是能完整循环的 Freelancer 向垂直切片，不是完整《自由枪骑兵》。v2.0 星系地基、v2.1旅行、v2.2动态经济、v2.3任务与主线、v2.4活世界、v2.5武器硬点与逐炮改装、v2.6独立炮塔、v2.7边疆扩容（12星域/48基地）都已落地。对照原版的全量差距与行级说明见 [星系地基设计 §5](docs/galaxy-design.md)、[旅行设计](docs/travel-design.md)、[经济设计](docs/economy-design.md)、[任务与主线设计](docs/missions-design.md)、[活世界设计](docs/living-universe-design.md)、[硬点设计](docs/hardpoints-design.md)、[炮塔设计](docs/turrets-design.md)、[边疆扩容设计](docs/frontier-expansion-design.md) 与 [逐轮对齐复盘/优先级](docs/alignment-review.md)。仍未做：
 
-- 星域数量仍低于原版全量（现8/原版约40+，32基地/原版100+）；没有贸易航道自动转向/自动入环、点对点自动驾驶、jump hole、到达门动画（到达后瞬间切场景）；自由航行随机遭遇存在但航道自动巡航仍不会遇袭；跃迁普通合同仍要求无active（主线/escort跨域allow_gate除外）。巡航与简化航道光环已做，见上。
+- 星域规模**已由8/32扩到12星域/48基地**（相对v2.6 +50%，仍低于原版约40+/100+，约为系统数30%/基地数45%）；新增4域复用现有24商品/21船/任务与市场profile，没有专属新商品/船/敌人或独立主线；主线终局仍在Abyss，新边疆天顶尚无后日谈/终局活动（下一轮v2.8首选终局循环）。没有贸易航道自动转向/自动入环、点对点自动驾驶、jump hole、到达门动画（到达后瞬间切场景）；自由航行随机遭遇存在但航道自动巡航仍不会遇袭；跃迁普通合同仍要求无active（主线/escort跨域allow_gate除外）。巡航与简化航道光环已做，见上。
 - v2.5/v2.6已有4–12硬点/逐炮购买库存/安装替换换组/1–4混合火控组实际开火/独立炮塔1–4位/旋转与自动跟踪/自动开火/存档，但只有4种炮各1档（无1–10级武器梯度、无卖回、无导弹硬点/逐弹挂载）；炮塔没有专属型号/独立弹药/遮挡射界弧/手动炮塔视角；无推进器改装、engine-kill/惯性漂移、水雷/鱼雷/巡航干扰弹。
 - Capture Prisoner / Destroy Loot / Kill Station 等剩余随机任务类型；Campaign没有独立NPC模型/对白轮播/过场/分支/配音，护航没有实体友军船；NPC商船实际运输/护航、可移动派系巡逻舰/通缉追捕/贿赂撤销通缉、盟友连带外交仍缺。周期供给事件与静态巡查哨/违禁品扫描已做（v2.4），但非NPC行为驱动的生产消费链。
 - 完整剧情战役、NPC 角色对白/配音、基地内部 3D 场景、多人联机。
 - 21艘座驾共享同一程序化基础外形，以21套色板/比例/航速·转向倍率/容量/**4–12硬点数量/额外炮管Pod/1–4炮塔位数量**区分；硬点和炮塔位置目前各船共用模板，炮塔模型也共用通用TurretHead模板；没有逐船独立模型、专属炮位布局或专属炮塔外观。原版每船模型/炮位/操控都不同，这里仍是简化。
-- 24商品/32基地库存/价格已动态（玩家交易+周期回补+每4周期确定性供给冲击并保存快讯），但没有生产消费链/NPC商船实时搬运；有巡查哨扫描/没收/罚款与交易禁运红标，但没有追捕/通缉/贿赂撤销/走私暗舱；4条声望，没有House全派系、动态派系外交或NPC商船护航。
+- 24商品/48基地库存/价格已动态（玩家交易+周期回补+每4周期确定性供给冲击并保存快讯），但没有生产消费链/NPC商船实时搬运；有巡查哨扫描/没收/罚款与交易禁运红标，但没有追捕/通缉/贿赂撤销/走私暗舱；4条声望，没有House全派系、动态派系外交或NPC商船护航。
 - 新数值/商品价格/任务/声望是原创归一化切片数据，只保留原版结构，不是零售版数据表。
 
 ## 许可

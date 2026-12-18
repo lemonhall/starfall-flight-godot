@@ -1,11 +1,12 @@
 class_name UniverseCatalog
 extends RefCounted
-## v2.0 galaxy foundation. Eight connected star regions, 32 bases, 24 goods
+## v2.0 galaxy foundation grown to twelve connected star regions, 48 bases, 24 goods
 ## and a pooled ship roster. Everything is original naming and normalized
 ## data modeled on Freelancer's structure, not copied retail tables.
 
 const SYSTEM_ORDER: Array[String] = [
 	"kepler", "meridian", "verdant", "halcyon", "ember", "cinder", "aurora", "abyss",
+	"frostveil", "lazarus", "mycelia", "zenith",
 ]
 const SYSTEMS: Dictionary = {
 	"kepler": {
@@ -75,10 +76,46 @@ const SYSTEMS: Dictionary = {
 		"title": "深渊星域", "code": "ABYSSAL REACH",
 		"description": "异星遗物、超导研究与最后的远星门。风险最高，研究物资最集中。",
 		"faction": "ofa", "map_pos": Vector2(0.88, 0.52),
-		"neighbors": ["ember", "cinder", "aurora"],
+		"neighbors": ["ember", "cinder", "aurora", "frostveil"],
 		"sky_deep": "#100b24", "sky_zenith": "#241549", "nebula_teal": "#5f44b5",
 		"nebula_violet": "#943d9e", "planet_low": "#22114c", "planet_high": "#9d85e6",
 		"planet_atmo": "#b58cff", "sun_color": "#e5ddff",
+	},
+	"frostveil": {
+		"title": "霜幕星域", "code": "FROSTVEIL DRIFT",
+		"description": "深渊后的低温边疆：氦冰、稀土与远洋观测站。燃料和矿产便宜，药品、口粮与精密器材昂贵。",
+		"faction": "helios", "map_pos": Vector2(0.91, 0.78),
+		"neighbors": ["abyss", "lazarus", "zenith"],
+		"sky_deep": "#071821", "sky_zenith": "#123440", "nebula_teal": "#2e9bb5",
+		"nebula_violet": "#5366b8", "planet_low": "#0d2c3d", "planet_high": "#88d7e4",
+		"planet_atmo": "#8cecff", "sun_color": "#e0f7ff",
+	},
+	"lazarus": {
+		"title": "拉撒路深井", "code": "LAZARUS DEEP",
+		"description": "被废弃又重启的深井采矿区。金属、铀矿和碳氢化合物丰富；黑市活跃，医疗与高端工业品多靠外运。",
+		"faction": "frontier", "map_pos": Vector2(0.14, 0.82),
+		"neighbors": ["frostveil", "mycelia"],
+		"sky_deep": "#10150f", "sky_zenith": "#253127", "nebula_teal": "#497b5a",
+		"nebula_violet": "#5c4a78", "planet_low": "#1c2b1c", "planet_high": "#9bb88e",
+		"planet_atmo": "#9de5b5", "sun_color": "#e6ffd7",
+	},
+	"mycelia": {
+		"title": "菌穹星域", "code": "MYCELIA VAULT",
+		"description": "封闭式菌圃与生物算力农场组成的温室群。口粮、药品与仿生计算元件出产稳定，重工业品依赖输入。",
+		"faction": "helios", "map_pos": Vector2(0.12, 0.25),
+		"neighbors": ["lazarus", "zenith"],
+		"sky_deep": "#150d22", "sky_zenith": "#2e1c46", "nebula_teal": "#7c5bc0",
+		"nebula_violet": "#9b3f88", "planet_low": "#28173e", "planet_high": "#be96db",
+		"planet_atmo": "#d49cff", "sun_color": "#f1dcff",
+	},
+	"zenith": {
+		"title": "天顶星域", "code": "ZENITH CROWN",
+		"description": "新边疆尽头的科研与财富汇聚地。超导、光电、异星遗物与奢侈品需求旺盛，日用品与轻工业品价格高昂。",
+		"faction": "ofa", "map_pos": Vector2(0.66, 0.94),
+		"neighbors": ["mycelia", "frostveil"],
+		"sky_deep": "#1c130b", "sky_zenith": "#342513", "nebula_teal": "#c49645",
+		"nebula_violet": "#7441a0", "planet_low": "#33220f", "planet_high": "#e2bd7d",
+		"planet_atmo": "#ffd899", "sun_color": "#fff0c9",
 	},
 }
 
@@ -207,6 +244,22 @@ const _BASE_ROWS: Array = [
 	["relic_site", "遗珍研究站", "RELIC RESEARCH", "abyss", "ofa", "kepler7", "research", "研究站"],
 	["black_quay", "黑水秘密船坞", "BLACKWATER QUAY", "abyss", "frontier", "frontier", "frontier", "船坞"],
 	["far_gate", "远星门观测所", "FAR GATE OBSERVATORY", "abyss", "helios", "helios", "research", "观测所"],
+	["frostveil_anchor", "霜幕锚地", "FROSTVEIL ANCHOR", "frostveil", "helios", "helios", "mining", "氦冰站"],
+	["whiteout_lab", "白蚀低温所", "WHITEOUT CRYOLAB", "frostveil", "helios", "helios", "hi_tech", "研究所"],
+	["glass_harbor", "冰镜港", "GLASS HARBOR", "frostveil", "frontier", "frontier", "frontier", "自由港"],
+	["riven_dock", "裂冰船坞", "RIVEN DOCK", "frostveil", "ofa", "kepler7", "industrial", "船坞"],
+	["lazarus_pit", "拉撒路一号井", "LAZARUS SHAFT ONE", "lazarus", "frontier", "frontier", "mining", "采矿城"],
+	["gravewind", "墓风补给站", "GRAVEWIND POST", "lazarus", "frontier", "frontier", "frontier", "补给站"],
+	["pale_harvest", "苍白回收厂", "PALE HARVEST WORKS", "lazarus", "helios", "helios", "industrial", "精炼厂"],
+	["echo_quay", "回声交易坞", "ECHO QUAY", "lazarus", "frontier", "frontier", "frontier", "交易所"],
+	["mycelia_core", "菌穹母港", "MYCELIA CORE", "mycelia", "helios", "helios", "hi_tech", "轨道城"],
+	["spore_bloom", "孢华农场", "SPORE BLOOM", "mycelia", "helios", "helios", "agri", "农业环"],
+	["lichen_lab", "地衣药理所", "LICHEN PHARMALAB", "mycelia", "helios", "helios", "hi_tech", "药研所"],
+	["amber_vault", "琥珀金库", "AMBER VAULT", "mycelia", "frontier", "frontier", "luxury", "商贸港"],
+	["zenith_spire", "天顶塔城", "ZENITH SPIRE", "zenith", "ofa", "kepler7", "hi_tech", "轨道城"],
+	["crown_yard", "冠冕星坞", "CROWN YARD", "zenith", "ofa", "kepler7", "industrial", "船坞"],
+	["halo_exchange", "光环交易所", "HALO EXCHANGE", "zenith", "frontier", "frontier", "luxury", "交易所"],
+	["aurora_archive", "极昼档案馆", "AURORA ARCHIVE", "zenith", "ofa", "kepler7", "research", "研究站"],
 ]
 
 const _HOME_POSITIONS: Dictionary = {

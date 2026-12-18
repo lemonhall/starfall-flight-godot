@@ -3,6 +3,8 @@
 状态：2026-12-18，已实现并验收。目标是把 v1.2.0 的“一星域双基地”扩成可以支撑职业循环的星系列表基础层。**先量级和结构对齐，再谈剩余模拟。**
 
 > v2.1 已补巡航/贸易航道（[travel-design.md](travel-design.md)）；v2.2 已把本页写的“静态市场/库存未做”补成动态库存/价格/周期（[economy-design.md](economy-design.md)）。本页正文保留 v2.0 当时的验收记录，当前全量数字以 README 为准。
+>
+> v2.7 已把本页的 8星域/32基地扩为 **12星域/48基地**（新增 Frostveil/Lazarus/Mycelia/Zenith 四域16基地，从Abyss后的远端接入；旧8域最短路径/价格不变），详见 [frontier-expansion-design.md](frontier-expansion-design.md)。本页正文的8/32是v2.0历史验收记录。
 
 ## 1. 和原作比，这一轮补到哪
 
