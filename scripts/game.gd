@@ -3563,6 +3563,33 @@ func _run_capture() -> void:
 			_setup_mission_enemies()
 			_select_best_target()
 			await _wait_physics_frames(14)
+		"ship_assault":
+			start_game(false)
+			await _wait_physics_frames(6)
+			credits = 200000
+			_enter_base("kepler7")
+			await _wait_process_frames(4)
+			base_buy_ship("peregrine")
+			leave_base()
+			await _wait_physics_frames(14)
+		"ship_freighter":
+			start_game(false)
+			await _wait_physics_frames(6)
+			credits = 200000
+			_enter_base("kepler7")
+			await _wait_process_frames(4)
+			base_buy_ship("clydesdale")
+			leave_base()
+			await _wait_physics_frames(14)
+		"ship_flagship":
+			start_game(false)
+			await _wait_physics_frames(6)
+			credits = 200000
+			_enter_base("kepler7")
+			await _wait_process_frames(4)
+			base_buy_ship("aegis")
+			leave_base()
+			await _wait_physics_frames(14)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

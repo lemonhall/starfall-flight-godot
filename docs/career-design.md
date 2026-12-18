@@ -2,7 +2,7 @@
 
 状态：v1.1，2026-12-18，已实现并验收。实现范围：基地服务、商品贸易、装备升级、换船、多类随机任务、声望、消耗品补给、货物/牵引、双基地航行、自动存档与死亡回港。战斗规则与飞控数值冻结在 `v1.1.0`（可在基地通过装备/换船提高耐久与容量，但不改命中、盾型倍率、武器基础表或飞控）。
 
-> v2.0 更新：本页的“2基地/6商品/3船/三派系”记录是 v1.2 生涯轮的验收存档。v2.0 已扩为8星域/32基地/24商品/21船/4派系；v2.1加巡航/贸易航道，v2.2加动态库存/价格，v2.3加3种新任务与原创三幕主线，v2.4加巡查扫描/违禁品/自由巡逻/供给事件，v2.5加逐硬点武器购买安装/混合火控组/存档，v2.6加独立炮塔位/自动跟踪/自动开火/存档，v2.7把银河扩为12星域/48基地，v2.8加主线后T1–T12三波可重复终局「回声断层」；全量断言1698项。当前数量与差异见 [galaxy-design.md](galaxy-design.md)、[travel-design.md](travel-design.md)、[economy-design.md](economy-design.md)、[missions-design.md](missions-design.md)、[living-universe-design.md](living-universe-design.md)、[hardpoints-design.md](hardpoints-design.md)、[turrets-design.md](turrets-design.md)、[frontier-expansion-design.md](frontier-expansion-design.md)、[endgame-design.md](endgame-design.md)。
+> v2.0 更新：本页的“2基地/6商品/3船/三派系”记录是 v1.2 生涯轮的验收存档。v2.0 已扩为8星域/32基地/24商品/21船/4派系；v2.1加巡航/贸易航道，v2.2加动态库存/价格，v2.3加3种新任务与原创三幕主线，v2.4加巡查扫描/违禁品/自由巡逻/供给事件，v2.5加逐硬点武器购买安装/混合火控组/存档，v2.6加独立炮塔位/自动跟踪/自动开火/存档，v2.7把银河扩为12星域/48基地，v2.8加主线后T1–T12三波可重复终局「回声断层」，v2.9分4种舰体结构家族；全量断言1729项。当前数量与差异见 [galaxy-design.md](galaxy-design.md)、[travel-design.md](travel-design.md)、[economy-design.md](economy-design.md)、[missions-design.md](missions-design.md)、[living-universe-design.md](living-universe-design.md)、[hardpoints-design.md](hardpoints-design.md)、[turrets-design.md](turrets-design.md)、[frontier-expansion-design.md](frontier-expansion-design.md)、[endgame-design.md](endgame-design.md)、[hull-families-design.md](hull-families-design.md)。
 
 ## 1. 《Freelancer》除缠斗外还有什么
 

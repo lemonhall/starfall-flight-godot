@@ -43,6 +43,12 @@ const SHIP_TURRETS: Dictionary = {
 	"courier": 2, "raptor": 2, "prospector": 2, "tempest": 3, "hermes": 2, "packhorse": 3,
 	"caravan": 3, "lancer": 3, "hauler": 2, "nova": 3, "aegis": 4, "leviathan": 4, "specter": 4, "eidolon": 4,
 }
+const SHIP_FAMILIES: Dictionary = {
+	"kestrel": "interceptor", "swift": "interceptor", "talon": "interceptor", "hermes": "interceptor",
+	"peregrine": "assault", "warden": "assault", "raptor": "assault", "tempest": "assault", "lancer": "assault", "nova": "assault", "specter": "assault",
+	"mule": "freighter", "clydesdale": "freighter", "courier": "freighter", "prospector": "freighter", "packhorse": "freighter", "caravan": "freighter", "hauler": "freighter", "leviathan": "freighter",
+	"aegis": "flagship", "eidolon": "flagship",
+}
 const SHIPS: Dictionary = {
 	"kestrel": {
 		"name": "KESTREL-IX", "role": "护航截击机", "class": "轻型战机",
@@ -450,6 +456,22 @@ static func hardpoint_count(ship_id: String) -> int:
 
 static func turret_socket_count(ship_id: String) -> int:
 	return int(SHIP_TURRETS.get(ship_id, 1))
+
+
+static func ship_family(ship_id: String) -> String:
+	return String(SHIP_FAMILIES.get(ship_id, "interceptor"))
+
+
+static func ship_family_label(family: String) -> String:
+	match family:
+		"assault":
+			return "突击机架构 / ASSAULT FRAME"
+		"freighter":
+			return "货船架构 / FREIGHTER FRAME"
+		"flagship":
+			return "旗舰架构 / FLAGSHIP FRAME"
+		_:
+			return "截击机架构 / INTERCEPTOR FRAME"
 
 
 static func default_loadout(ship_id: String) -> Array[Dictionary]:

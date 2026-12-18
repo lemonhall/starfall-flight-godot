@@ -156,6 +156,44 @@ static func build_player_ship(ship_id: String = "kestrel") -> Node3D:
 		turret_muzzle.position = Vector3(0.0, 0.18, -1.13)
 		turret_head.add_child(turret_muzzle)
 
+	# v2.9 hull-family silhouette kits: each family adds its own structural geometry
+	# while sharing the original fuselage. Interceptor keeps the baseline silhouette.
+	var hull_family: String = CareerCatalog.ship_family(ship_id)
+	if hull_family == "assault":
+		MeshKit.part(root, "AssaultSpine", MeshKit.box(Vector3(1.4, 0.36, 2.5)), hull_dark, Vector3(0.0, 0.78, 0.8))
+		MeshKit.part(root, "AssaultSpineCap", MeshKit.box(Vector3(0.7, 0.12, 1.6)), accent, Vector3(0.0, 1.0, 0.75))
+		for side: int in [-1, 1]:
+			var side_name: String = "L" if side < 0 else "R"
+			MeshKit.part(root, "AssaultPauldron" + side_name, MeshKit.box(Vector3(1.9, 0.18, 1.7)), hull_light, Vector3(2.3 * side, 0.52, 0.65), Vector3(0, -12.0 * side, -6.0 * side))
+			MeshKit.part(root, "AssaultBlade" + side_name, MeshKit.box(Vector3(3.8, 0.13, 0.45)), hull_light, Vector3(3.7 * side, -0.02, -1.05), Vector3(0, -18.0 * side, 0.0))
+			MeshKit.part(root, "AssaultTailFin" + side_name, MeshKit.box(Vector3(0.18, 1.35, 1.9)), hull_dark, Vector3(5.6 * side, 0.98, 2.9), Vector3(-12.0, 0.0, -18.0 * side))
+			MeshKit.part(root, "AssaultTailCap" + side_name, MeshKit.box(Vector3(0.2, 0.16, 1.1)), accent, Vector3(5.78 * side, 1.62, 3.0), Vector3(-12.0, 0.0, -18.0 * side))
+			MeshKit.part(root, "AssaultChinCannon" + side_name, MeshKit.cylinder(0.12, 0.16, 2.2, 8), gunmetal, Vector3(2.6 * side, -0.27, -2.0), Vector3(90, 0, 0))
+	elif hull_family == "freighter":
+		MeshKit.part(root, "CargoDorsal", MeshKit.box(Vector3(1.55, 0.5, 3.2)), hull_dark, Vector3(0.0, 0.86, 0.7))
+		MeshKit.part(root, "CargoDorsalStripe", MeshKit.box(Vector3(1.35, 0.09, 2.4)), accent, Vector3(0.0, 1.14, 0.7))
+		MeshKit.part(root, "CargoBridgeMast", MeshKit.box(Vector3(0.22, 0.95, 0.28)), hull_light, Vector3(0.0, 1.38, 0.25))
+		for side: int in [-1, 1]:
+			var side_name: String = "L" if side < 0 else "R"
+			MeshKit.part(root, "CargoPodA" + side_name, MeshKit.box(Vector3(1.45, 1.15, 2.25)), hull_light, Vector3(2.35 * side, -0.27, 0.05))
+			MeshKit.part(root, "CargoPodB" + side_name, MeshKit.box(Vector3(1.35, 0.95, 1.8)), hull_dark, Vector3(2.3 * side, -0.35, 2.15))
+			MeshKit.part(root, "CargoRail" + side_name, MeshKit.box(Vector3(0.2, 0.26, 4.9)), gunmetal, Vector3(1.58 * side, 0.45, 1.1))
+			MeshKit.part(root, "CargoStripeA" + side_name, MeshKit.box(Vector3(1.0, 0.09, 1.5)), accent, Vector3(2.36 * side, 0.31, 0.05))
+			MeshKit.part(root, "CargoStripeB" + side_name, MeshKit.box(Vector3(0.9, 0.08, 1.1)), accent, Vector3(2.32 * side, 0.13, 2.15))
+			MeshKit.part(root, "CargoClamp" + side_name, MeshKit.box(Vector3(0.22, 1.1, 0.28)), gunmetal, Vector3(2.36 * side, -0.27, -0.95))
+	elif hull_family == "flagship":
+		MeshKit.part(root, "FlagshipSpine", MeshKit.box(Vector3(1.8, 0.28, 4.0)), hull_light, Vector3(0.0, 0.9, 0.55))
+		MeshKit.part(root, "FlagshipSpineCap", MeshKit.box(Vector3(1.1, 0.12, 2.4)), accent, Vector3(0.0, 1.08, 0.45))
+		MeshKit.part(root, "FlagshipProw", MeshKit.box(Vector3(0.8, 0.28, 2.2)), gunmetal, Vector3(0.0, -0.28, -3.35))
+		for side: int in [-1, 1]:
+			var side_name: String = "L" if side < 0 else "R"
+			MeshKit.part(root, "FlagshipArmor" + side_name, MeshKit.box(Vector3(0.95, 0.24, 2.1)), hull_light, Vector3(4.65 * side, 0.27, 1.35), Vector3(0.0, -21.0 * side, 0.0))
+			MeshKit.part(root, "FlagshipFin" + side_name, MeshKit.box(Vector3(0.2, 1.8, 2.2)), hull_dark, Vector3(6.0 * side, 1.18, 2.8), Vector3(-15.0, 0.0, -20.0 * side))
+			MeshKit.part(root, "FlagshipFinCap" + side_name, MeshKit.box(Vector3(0.22, 0.18, 1.3)), accent, Vector3(6.22 * side, 2.02, 2.94), Vector3(-15.0, 0.0, -20.0 * side))
+			MeshKit.part(root, "FlagshipFlank" + side_name, MeshKit.box(Vector3(0.38, 0.55, 2.4)), gunmetal, Vector3(1.58 * side, -0.18, -0.2), Vector3(0.0, 5.0 * side, -7.0 * side))
+		for halo_index: int in 3:
+			MeshKit.part(root, "FlagshipHalo%d" % halo_index, MeshKit.torus(3.55 + float(halo_index) * 0.42, 3.72 + float(halo_index) * 0.42, 32, 8), glass_rim, Vector3(0.0, 0.02, -2.4 + float(halo_index) * 2.6), Vector3(90, 0, 0))
+
 	var engine_light := OmniLight3D.new()
 	engine_light.name = "EngineLight"
 	engine_light.position = Vector3(0, 0.1, 5.4)

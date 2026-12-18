@@ -202,6 +202,12 @@ func _test_career_catalog() -> void:
 		_check(turret_count >= 1 and turret_count <= 4, "%s declares %d independent turret sockets" % [ship_id, turret_count])
 	_check(CareerCatalog.hardpoint_count("kestrel") == 8 and CareerCatalog.hardpoint_count("peregrine") == 10 and CareerCatalog.hardpoint_count("aegis") == 12, "hardpoint capacities vary by hull (Kestrel 8 / Peregrine 10 / Aegis 12)")
 	_check(CareerCatalog.turret_socket_count("kestrel") == 1 and CareerCatalog.turret_socket_count("mule") == 2 and CareerCatalog.turret_socket_count("clydesdale") == 3 and CareerCatalog.turret_socket_count("aegis") == 4, "turret socket capacities vary by hull (Kestrel 1 / Mule 2 / Clydesdale 3 / Aegis 4)")
+	var family_counts: Dictionary = {}
+	for ship_id: String in CareerCatalog.SHIP_ORDER:
+		var family_id: String = CareerCatalog.ship_family(ship_id)
+		family_counts[family_id] = int(family_counts.get(family_id, 0)) + 1
+		_check(family_id in ["interceptor", "assault", "freighter", "flagship"] and not CareerCatalog.ship_family_label(family_id).is_empty(), "%s maps to a labelled structural hull family (%s)" % [ship_id, family_id])
+	_check(int(family_counts.get("interceptor", 0)) == 4 and int(family_counts.get("assault", 0)) == 7 and int(family_counts.get("freighter", 0)) == 8 and int(family_counts.get("flagship", 0)) == 2, "21 hulls split into 4 interceptor / 7 assault / 8 freighter / 2 flagship families")
 	var kestrel_slots: Array[Dictionary] = CareerCatalog.default_loadout("kestrel")
 	_check(String(kestrel_slots[0]["weapon"]) == "photon" and int(kestrel_slots[0]["group"]) == 0 and String(kestrel_slots[1]["weapon"]) == "photon" and int(kestrel_slots[2]["group"]) == 1 and String(kestrel_slots[2]["weapon"]) == "pulse" and String(kestrel_slots[6]["weapon"]) == "tachyon" and int(kestrel_slots[6]["group"]) == 3, "Kestrel default preserves twin Photon/Pulse/Particle/Tachyon in groups 1–4")
 	_check(CombatCatalog.weapon_price(CombatCatalog.PHOTON) == 1200 and CombatCatalog.weapon_price(CombatCatalog.PULSE) == 1800 and CombatCatalog.weapon_price(CombatCatalog.PARTICLE) == 2400 and CombatCatalog.weapon_price(CombatCatalog.TACHYON) == 3600, "four gun models have distinct shop prices")
@@ -370,6 +376,7 @@ func _test_runtime() -> void:
 	await _test_turret_combat(game, player)
 	await _test_frontier_expansion(game, player)
 	await _test_endgame_trial(game, player)
+	await _test_hull_families(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -2156,3 +2163,25 @@ func _test_endgame_trial(game: Node, player: PlayerShip) -> void:
 	_check(game.get("state") == "playing" and int((game.get("active_mission") as Dictionary).get("tier", 0)) == 2 and _active_raider_slots(game) == [0, 1], "UI starts the unlocked T2 Echo Rift")
 	_check(_near((game.get("enemies")[0] as RaiderShip).max_hull, 216.0, 0.01) and _near((game.get("enemies")[1] as RaiderShip).max_hull, 216.0, 0.01), "T2 scales active wave raiders' hull by +20% (180→216)")
 	_check(float((game.get("enemies")[0] as RaiderShip).bolt_damage) > 4.5 and not bool(game.call("endgame_adjust_tier", 1)), "T2 increases raider bolt damage and tier cannot be changed in flight")
+
+
+func _test_hull_families(game: Node, player: PlayerShip) -> void:
+	print("-- hull families: four structural silhouette kits and distinct geometry")
+	game.call("start_game", false)
+	await physics_frame
+	var visual: Node3D = player.visual
+	_check(visual.get_node_or_null("AssaultSpine") == null and visual.get_node_or_null("CargoDorsal") == null and visual.get_node_or_null("FlagshipHalo0") == null and visual.get_node_or_null("Fuselage") != null and visual.get_node_or_null("MuzzleL") != null, "Kestrel interceptor keeps the baseline silhouette with no other family kits")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.set("credits", 999999)
+	_check(bool(game.call("base_buy_ship", "peregrine")) and String(game.get("ship_id")) == "peregrine", "buy Peregrine assault fighter")
+	visual = player.visual
+	_check(visual.get_node_or_null("AssaultSpine") != null and visual.get_node_or_null("AssaultTailFinL") != null and visual.get_node_or_null("AssaultChinCannonR") != null and visual.get_node_or_null("CargoDorsal") == null, "Peregrine assault kit adds armor spine, twin tail fins and chin cannons")
+	_check(bool(game.call("base_buy_ship", "clydesdale")) and String(game.get("ship_id")) == "clydesdale", "buy Clydesdale freighter")
+	visual = player.visual
+	_check(visual.get_node_or_null("CargoDorsal") != null and visual.get_node_or_null("CargoPodAL") != null and visual.get_node_or_null("CargoPodBR") != null and visual.get_node_or_null("CargoRailL") != null and visual.get_node_or_null("AssaultSpine") == null, "Clydesdale freighter kit adds dorsal cargo spine, four side pods and rails")
+	_check(bool(game.call("base_buy_ship", "aegis")) and String(game.get("ship_id")) == "aegis", "buy Aegis flagship")
+	visual = player.visual
+	_check(visual.get_node_or_null("FlagshipHalo0") != null and visual.get_node_or_null("FlagshipHalo2") != null and visual.get_node_or_null("FlagshipFinL") != null and visual.get_node_or_null("FlagshipArmorR") != null and visual.get_node_or_null("CargoDorsal") == null, "Aegis flagship kit adds three halo rings, armor shoulders and tall fins")
+	_check(player.hardpoints.size() == 12 and player.turret_loadout.size() == 4 and int((game.get("weapon_loadout") as Array).size()) == 12, "flagship purchase also resizes hardpoints to 12 and turret sockets to 4")
+	_check(bool(game.call("base_buy_ship", "kestrel")) and player.visual.get_node_or_null("FlagshipHalo0") == null and player.visual.get_node_or_null("MuzzleL") != null and player.hardpoints.size() == 8 and player.turret_loadout.size() == 1, "trading back to Kestrel restores interceptor baseline geometry and 8/1 sockets")

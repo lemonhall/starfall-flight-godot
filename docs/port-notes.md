@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.8.0 当前结果：单元 + 场景 **1698 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.9.0 当前结果：单元 + 场景 **1729 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.8终局轮1698、v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -222,3 +222,13 @@
 - HUD胜利note终局结算；BaseMenu _render_bar campaign块后unlocked时显示金色终局块（通关次数/最高档/brief/当前档/最高可挑战/奖励/声望/降档升档边界禁用/开始终局行动），`_on_endgame_tier`/`_on_accept_endgame`；未解锁隐藏，别处/有active给提示；capture modes `endgame`(zenith_spire+stage6+best1+clears1+tier2 bar滚动190)与`endgame_wave`(接受T2后置wave3/progress5/setup→14物理帧)。
 - 验收：纯endgame mission/reward/rep/label；runtime `_test_endgame_trial`全流程（见README/文档）；1698断言0失败；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；截图23张（新增endgame/endgame_wave+21重拍1440x900窗口）；本地exe冒烟`--capture-mode=endgame_wave`；exe不上传/无release，tag v2.8.0。
 - 下一轮（8/12起）：独立船模/专属炮位外观或10级武器梯度/卖回/导弹硬点；再移动派系巡逻舰/通缉/商船护航与终局专属奖励；最后留总复盘。
+
+## 舰体架构家族（v2.9.0）
+
+完整对照/结构/验收见 [hull-families-design.md](hull-families-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- CareerCatalog.SHIP_FAMILIES/ship_family/ship_family_label：interceptor4（kestrel/swift/talon/hermes）、assault7（peregrine/warden/raptor/tempest/lancer/nova/specter）、freighter8（mule/clydesdale/courier/prospector/packhorse/caravan/hauler/leviathan）、flagship2（aegis/eidolon）。
+- ShipBuilder.build_player_ship按hull_family在硬点/炮塔后追加结构几何（全外观，不改数值/碰撞/物理/飞控）：interceptor无新增保留旧基线；assault：AssaultSpine/SpineCap、每侧AssaultPauldron/Blade/TailFin/TailCap/ChinCannon；freighter：CargoDorsal/DorsalStripe/BridgeMast、每侧CargoPodA/B、CargoRail、CargoStripeA/B、CargoClamp；flagship：FlagshipSpine/SpineCap/Prow、每侧FlagshipArmor/Fin/FinCap/Flank、FlagshipHalo0..2（torus玻璃rim）。旧MuzzleL/R/HardpointMuzzle0..11/TurretHead0..3节点/位置/颜色/scale保持；换船_rebuild_visual随船重建。
+- BaseMenu船商每行新增家族标签/底部说明4架构非21独立；capture modes ship_assault(Peregrine紫黑装甲肩/双垂尾/机炮)、ship_freighter(Clydesdale米黄侧货柜/货轨/吊桥)、ship_flagship(Aegis三青环/高尾翼/装甲肩/撞角)，均实际截图预览。
+- 验收：纯21船family合法/标签/数量4/7/8/2；runtime `_test_hull_families`验证Kestrel无他族节点/买Peregrine有AssaultSpine/TailFin/ChinCannon无CargoDorsal/买Clydesdale有CargoDorsal/CargoPodAL/BR/RailL无AssaultSpine/买Aegis有FlagshipHalo0/2/FinL/ArmorR无CargoDorsal/hardpoints12/turret4/买回Kestrel恢复旧剪影+8硬点1炮塔；1729断言0失败（v2.8 1698+31新）；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；26张1440x900窗口截图（新增ship_assault/ship_freighter/ship_flagship+23重拍）；本地exe冒烟`--capture-mode=ship_flagship`；exe不上传/无release，tag v2.9.0。
+- 未做：4架构族内仍共享基础几何，不是21套独立模型；无逐船专属驾驶舱/引擎/船损/内部场景。下一轮P1首选10级武器/装备梯度+卖回（保留旧4炮作Tier I基线或等价映射）；再移动派系巡逻舰/通缉/商船护航，最后总复盘。

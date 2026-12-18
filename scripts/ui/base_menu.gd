@@ -780,7 +780,7 @@ func _render_ships(_sid: String) -> void:
 		text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		text_box.add_child(_label("%s  ·  %s / %s%s" % [String(spec["name"]), String(spec.get("class", "")), String(spec["role"]), "   [当前座驾]" if is_current else ""], 17, GREEN if is_current else WHITE, true))
 		text_box.add_child(_label("船体 %.0f  ·  引力盾 %.0f  ·  电容 %.0f  ·  盾回充 +%.1f/s  ·  电回充 +%.1f/s  ·  货舱 %d" % [float(spec["hull"]), float(spec["shield"]), float(spec["power"]), float(spec["shield_regen"]), float(spec["power_regen"]), int(spec["cargo"])], 13, Color("#c6d8e6"), false, true))
-		text_box.add_child(_label("%s  ·  航速 ×%.2f  ·  转向 ×%.2f" % [String(spec.get("manufacturer", "")), float(spec.get("speed_scale", 1.0)), float(spec.get("turn_scale", 1.0))], 12, Color("#91aabd"), false, true))
+		text_box.add_child(_label("%s  ·  %s  ·  航速 ×%.2f  ·  转向 ×%.2f" % [String(spec.get("manufacturer", "")), CareerCatalog.ship_family_label(CareerCatalog.ship_family(ship_key)), float(spec.get("speed_scale", 1.0)), float(spec.get("turn_scale", 1.0))], 12, Color("#91aabd"), false, true))
 		if is_current:
 			text_box.add_child(_label("旧船折价 %s CR  ·  当前已驾驶" % _format_number(int(spec["trade_in"])), 12, MUTED, false, true))
 		else:
@@ -794,7 +794,7 @@ func _render_ships(_sid: String) -> void:
 		row.add_child(btn)
 		_content.add_child(row)
 		_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
-	_content.add_child(_label("说明：Kestrel 基准飞控与镜头不变；其余座驾用航速/转向倍率表现重量差，不新增武器挂点或战斗规则。", 13, MUTED))
+	_content.add_child(_label("说明：Kestrel基准飞控与镜头不变；21艘分4种舰体架构（截击/突击/货船/旗舰）各有不同结构几何、色板/比例、4–12硬点与1–4炮塔位；不是21套完全独立模型。", 13, MUTED, false, true))
 
 
 func _on_buy_ship(ship_key: String) -> void:
