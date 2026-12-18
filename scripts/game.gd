@@ -48,6 +48,7 @@ var gates: Array[Dictionary] = []
 var trade_lanes: Array[Dictionary] = []
 var _lane_boost_was_active: bool = false
 var current_system_id: String = "kepler"
+var _loaded_system_id: String = ""
 var travel_route: Array[String] = []
 var travel_destination_base_id: String = ""
 var camera_rig: FlightCameraRig
@@ -80,6 +81,7 @@ var active_mission: Dictionary = {}
 var last_mission_result: Dictionary = {}
 var job_serial: int = 0
 var missions_completed: int = 0
+var campaign_stage: int = 0
 var last_station_id: String = "kepler7"
 var docked_station_id: String = ""
 var nav_station_id: String = "kepler7"
@@ -275,6 +277,7 @@ func _load_system_nodes(system_id: String) -> void:
 	_lane_boost_was_active = false
 	_station_nodes.clear()
 	current_system_id = system_id
+	_loaded_system_id = system_id
 	_apply_system_visuals(system_id)
 	for base_id: String in UniverseCatalog.bases_in_system(system_id):
 		var spec: Dictionary = CareerCatalog.STATIONS[base_id]
@@ -314,7 +317,8 @@ func _load_system_nodes(system_id: String) -> void:
 
 
 func _ensure_system(system_id: String) -> void:
-	if system_id == current_system_id and not stations.is_empty():
+	if system_id == _loaded_system_id and not stations.is_empty():
+		current_system_id = system_id
 		return
 	_load_system_nodes(system_id)
 
@@ -451,6 +455,7 @@ func start_new_career(_from_title: bool = false) -> void:
 	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
 	job_serial = 0
 	missions_completed = 0
+	campaign_stage = 0
 	last_station_id = "kepler7"
 	docked_station_id = ""
 	nav_station_id = "kepler7"
@@ -497,10 +502,14 @@ func _launch_active_mission() -> void:
 		_launch_free_flight()
 		return
 	var mission_item: String = String(active_mission.get("mission_item", ""))
-	if not mission_item.is_empty():
+	var mission_type: String = String(active_mission.get("type", ""))
+	if not mission_item.is_empty() and mission_type == "recovery":
 		cargo.erase(mission_item)
 	active_mission["progress"] = 0
 	active_mission["mission_item_collected"] = false
+	active_mission["waypoint_index"] = 0
+	var time_limit: float = float(active_mission.get("time_limit", 0.0))
+	active_mission["deadline_remaining"] = time_limit if time_limit > 0.0 else 0.0
 	kills = 0
 	kill_goal = int(active_mission.get("required", 0))
 	player.visible = true
@@ -508,6 +517,12 @@ func _launch_active_mission() -> void:
 	_base_launch_prologue()
 	_setup_mission_enemies()
 	_select_best_target()
+	var destination_station: String = String(active_mission.get("destination_station", ""))
+	if not destination_station.is_empty():
+		nav_station_id = destination_station
+		var destination_system: String = CareerCatalog.system_id_for_station(destination_station)
+		if destination_system != current_system_id:
+			plan_route_to_system(destination_system, destination_station)
 	_set_mouse_captured()
 	_add_notice("合同开始  //  %s · 按 W 起飞" % String(active_mission.get("title", "")), COLOR_CYAN, 4.2)
 
@@ -561,7 +576,8 @@ func continue_after_result() -> void:
 	if state == "victory":
 		_enter_base(docked_station_id if not docked_station_id.is_empty() else last_station_id)
 	elif state == "dead":
-		player.repair()
+		if not player.alive:
+			player.repair()
 		player.visible = true
 		_enter_base(last_station_id)
 
@@ -790,7 +806,7 @@ func get_nav_short_text() -> String:
 func request_jump() -> bool:
 	if state != "playing" or player == null or not player.alive:
 		return false
-	if not active_mission.is_empty():
+	if not active_mission.is_empty() and not bool(active_mission.get("allow_gate", false)):
 		_add_notice("合同进行中  //  先回签发基地交付或放弃合同，才能使用跳跃门", COLOR_AMBER, 3.2)
 		if audio != null:
 			audio.play("ui", 0.6, -5.0)
@@ -819,6 +835,11 @@ func _perform_jump(gate_info: Dictionary) -> bool:
 	_objective_return_announced = false
 	_load_system_nodes(target_system)
 	advance_markets(1)
+	if not active_mission.is_empty() and not (active_mission.get("slots", []) as Array).is_empty():
+		_setup_mission_enemies()
+		kills = int(active_mission.get("progress", 0))
+		kill_goal = int(active_mission.get("required", 0))
+		_select_best_target()
 	var entry_gate: Dictionary = _find_gate_to(previous_system)
 	var spawn_position: Vector3 = Vector3.ZERO
 	if not entry_gate.is_empty():
@@ -1179,6 +1200,40 @@ func _tractor_loot() -> int:
 	return collected
 
 
+func get_campaign_status() -> Dictionary:
+	var total: int = CareerCatalog.CAMPAIGN_STAGE_COUNT
+	if campaign_stage >= total:
+		return {
+			"completed": true, "stage": campaign_stage, "total": total, "act": 3,
+			"act_title": "第三幕 · 远星门", "title": "失重回声 · 档案完成",
+			"brief": "远星门恢复安静。米拉·梭恩的档案里只剩一句：有些回声不是求救，是邀请。",
+			"issuer_station": "", "issuer_title": "", "available_here": false,
+		}
+	var mission: Dictionary = CareerCatalog.campaign_mission(campaign_stage)
+	var issuer: String = String(mission.get("issuer_station", "kepler7"))
+	return {
+		"completed": false, "stage": campaign_stage, "total": total,
+		"act": int(mission.get("act", 1)), "act_title": String(mission.get("act_title", "")),
+		"title": String(mission.get("title", "")), "brief": String(mission.get("brief", "")),
+		"mission": mission, "issuer_station": issuer, "issuer_title": CareerCatalog.station_title(issuer),
+		"available_here": state == "docked" and docked_station_id == issuer and active_mission.is_empty(),
+	}
+
+
+func get_mission_waypoints(mission: Dictionary) -> Array[Vector3]:
+	return UniverseCatalog.patrol_waypoints(
+		current_system_id, int(mission.get("waypoint_seed", 0)), int(mission.get("waypoint_count", 3))
+	)
+
+
+func _discard_mission_cargo() -> void:
+	if active_mission.is_empty():
+		return
+	var item_id: String = String(active_mission.get("mission_item", ""))
+	if not item_id.is_empty():
+		remove_cargo(item_id, int(active_mission.get("mission_item_qty", 1)))
+
+
 func get_offers_for_station(station_id: String) -> Array:
 	var issuer: String = String(CareerCatalog.STATIONS.get(station_id, {}).get("issuer", "ofa"))
 	if float(reputation.get(issuer, 0.0)) < CareerCatalog.MIN_JOB_REPUTATION:
@@ -1190,9 +1245,22 @@ func accept_mission(offer: Dictionary) -> bool:
 	if state != "docked" or not active_mission.is_empty():
 		return false
 	active_mission = offer.duplicate(true)
+	var mission_type: String = String(active_mission.get("type", ""))
+	var item_id: String = String(active_mission.get("mission_item", ""))
+	var item_qty: int = int(active_mission.get("mission_item_qty", 1))
+	if (mission_type == "delivery" or mission_type == "escort") and not item_id.is_empty():
+		if cargo_used() + item_qty > cargo_capacity():
+			active_mission = {}
+			return false
 	active_mission["progress"] = 0
 	active_mission["mission_item_collected"] = false
-	job_serial += 1
+	active_mission["waypoint_index"] = 0
+	active_mission["mission_item_qty"] = item_qty
+	active_mission["time_limit"] = float(active_mission.get("time_limit", 0.0))
+	if (mission_type == "delivery" or mission_type == "escort") and not item_id.is_empty():
+		add_cargo(item_id, item_qty)
+	if not bool(active_mission.get("is_campaign", false)):
+		job_serial += 1
 	if base_menu != null:
 		base_menu.close()
 	save_career()
@@ -1205,6 +1273,7 @@ func abandon_active_mission() -> bool:
 		return false
 	var issuer: String = String(active_mission.get("issuer_faction", "ofa"))
 	_adjust_reputation(issuer, -0.06)
+	_discard_mission_cargo()
 	active_mission = {}
 	kills = 0
 	kill_goal = 0
@@ -1215,12 +1284,20 @@ func abandon_active_mission() -> bool:
 func is_mission_ready_at(station_id: String) -> bool:
 	if active_mission.is_empty():
 		return false
+	var mission_type: String = String(active_mission.get("type", ""))
+	var item_id: String = String(active_mission.get("mission_item", ""))
+	var item_qty: int = int(active_mission.get("mission_item_qty", 1))
+	if mission_type == "delivery" or mission_type == "escort":
+		if station_id != String(active_mission.get("destination_station", "")):
+			return false
+		if not item_id.is_empty() and int(cargo.get(item_id, 0)) < item_qty:
+			return false
+		return true
 	if String(active_mission.get("issuer_station", "")) != station_id:
 		return false
 	if int(active_mission.get("progress", 0)) < int(active_mission.get("required", 0)):
 		return false
-	var item_id: String = String(active_mission.get("mission_item", ""))
-	if not item_id.is_empty() and int(cargo.get(item_id, 0)) <= 0:
+	if not item_id.is_empty() and int(cargo.get(item_id, 0)) < item_qty:
 		return false
 	return true
 
@@ -1230,14 +1307,32 @@ func get_mission_objective_text() -> String:
 		return "自由航行 // 在基地酒吧接取合同"
 	var required: int = int(active_mission.get("required", 0))
 	var progress: int = int(active_mission.get("progress", 0))
+	var mission_type: String = String(active_mission.get("type", ""))
 	var target_slot: int = int(active_mission.get("target_slot", -1))
 	var item_id: String = String(active_mission.get("mission_item", ""))
+	var item_qty: int = int(active_mission.get("mission_item_qty", 1))
 	var station_name: String = CareerCatalog.station_title(String(active_mission.get("issuer_station", "kepler7")))
+	var destination: String = String(active_mission.get("destination_station", ""))
+	if mission_type == "delivery":
+		return "限时速递 // 把 %s×%d 送到 %s 靠港交付" % [
+			CareerCatalog.commodity_name(item_id), item_qty, CareerCatalog.station_title(destination),
+		]
+	if mission_type == "escort":
+		return "护航押运 // 抵达 %s 靠港交付（可战可避）" % CareerCatalog.station_title(destination)
+	if mission_type == "patrol":
+		if progress < required:
+			var waypoints: Array[Vector3] = get_mission_waypoints(active_mission)
+			var waypoint_index: int = int(active_mission.get("waypoint_index", progress))
+			if waypoint_index < waypoints.size():
+				return "巡查航点 %d/%d · 距 %03dm" % [
+					waypoint_index + 1, required, int(roundf(player.global_position.distance_to(waypoints[waypoint_index]))),
+				]
+		return "巡查完成 // 返回 %s 靠港交付" % station_name
 	if progress < required:
 		if target_slot >= 0:
 			return "击毁指定目标  %d / %d" % [progress, required]
 		return "清除掠夺者  %d / %d" % [progress, required]
-	if not item_id.is_empty() and int(cargo.get(item_id, 0)) <= 0:
+	if not item_id.is_empty() and int(cargo.get(item_id, 0)) < item_qty:
 		return "按 B 用牵引光束回收：%s" % CareerCatalog.commodity_name(item_id)
 	return "返回 %s 靠港交付合同" % station_name
 
@@ -1250,6 +1345,8 @@ func get_mission_panel_data() -> Dictionary:
 			"progress": 0,
 			"goal": 0,
 			"objective": get_mission_objective_text(),
+			"has_contract": false,
+			"timer": 0.0,
 		}
 	return {
 		"title": String(active_mission.get("title", "合同")),
@@ -1257,7 +1354,65 @@ func get_mission_panel_data() -> Dictionary:
 		"progress": int(active_mission.get("progress", 0)),
 		"goal": int(active_mission.get("required", 0)),
 		"objective": get_mission_objective_text(),
+		"timer": float(active_mission.get("deadline_remaining", 0.0)) if float(active_mission.get("time_limit", 0.0)) > 0.0 else 0.0,
+		"has_contract": true,
 	}
+
+
+func _update_mission_runtime(delta: float) -> void:
+	if active_mission.is_empty() or player == null or not player.alive:
+		return
+	var mission_type: String = String(active_mission.get("type", ""))
+	if mission_type == "patrol":
+		var required: int = int(active_mission.get("required", 3))
+		var waypoint_index: int = int(active_mission.get("waypoint_index", active_mission.get("progress", 0)))
+		var waypoints: Array[Vector3] = get_mission_waypoints(active_mission)
+		if waypoint_index < waypoints.size():
+			var radius: float = float(active_mission.get("waypoint_radius", 110.0))
+			if player.global_position.distance_to(waypoints[waypoint_index]) <= radius:
+				waypoint_index += 1
+				active_mission["waypoint_index"] = waypoint_index
+				active_mission["progress"] = mini(required, waypoint_index)
+				kills = int(active_mission["progress"])
+				if waypoint_index >= waypoints.size():
+					_update_objective()
+					if audio != null:
+						audio.play("pickup", 0.9, -7.0)
+				else:
+					_add_notice("已记录异常回波  //  下一航点 %d/%d" % [waypoint_index + 1, required], COLOR_CYAN, 2.6)
+					if audio != null:
+						audio.play("pickup", 1.1, -8.0)
+	var time_limit: float = float(active_mission.get("time_limit", 0.0))
+	if time_limit > 0.0:
+		var remaining: float = maxf(0.0, float(active_mission.get("deadline_remaining", 0.0)) - delta)
+		active_mission["deadline_remaining"] = remaining
+		if remaining <= 0.0:
+			_fail_active_mission("时限已到 // 合同自动失效")
+
+
+func _fail_active_mission(reason: String) -> void:
+	if active_mission.is_empty():
+		return
+	var issuer: String = String(active_mission.get("issuer_faction", "ofa"))
+	_adjust_reputation(issuer, -0.12)
+	_adjust_reputation("raiders", 0.01)
+	active_mission = {}
+	cargo.clear()
+	last_mission_result = {"failure_reason": reason}
+	kills = 0
+	kill_goal = 0
+	target = null
+	state = "dead"
+	_capture_auto_fire = false
+	player.set_controls_active(false)
+	for raider: RaiderShip in enemies:
+		raider.set_active(false)
+	camera_rig.active = false
+	_set_mouse_visible()
+	if audio != null:
+		audio.play("ui", 0.5, -4.0)
+		audio.set_engine(0.0, false)
+		audio.set_music_ducking(true)
 
 
 func _complete_active_mission() -> void:
@@ -1273,7 +1428,11 @@ func _complete_active_mission() -> void:
 	_adjust_reputation("raiders", -0.02)
 	var item_id: String = String(completed.get("mission_item", ""))
 	if not item_id.is_empty():
-		remove_cargo(item_id, 1)
+		remove_cargo(item_id, int(completed.get("mission_item_qty", 1)))
+	if bool(completed.get("is_campaign", false)):
+		campaign_stage = clampi(int(completed.get("campaign_stage", campaign_stage)) + 1, 0, CareerCatalog.CAMPAIGN_STAGE_COUNT)
+		completed["campaign_complete"] = campaign_stage >= CareerCatalog.CAMPAIGN_STAGE_COUNT
+		completed["campaign_next_stage"] = campaign_stage
 	last_mission_result = completed
 	active_mission = {}
 	target = null
@@ -1546,6 +1705,7 @@ func save_career() -> bool:
 		"reputation": reputation.duplicate(),
 		"job_serial": job_serial,
 		"missions_completed": missions_completed,
+		"campaign_stage": campaign_stage,
 		"last_station_id": last_station_id,
 		"current_system_id": current_system_id,
 		"active_mission": active_mission.duplicate(true) if not active_mission.is_empty() else {},
@@ -1586,6 +1746,7 @@ func _load_career() -> bool:
 		reputation[faction] = clampf(float((data.get("reputation", {}) as Dictionary).get(faction, reputation[faction])), -1.0, 1.0)
 	job_serial = int(data.get("job_serial", 0))
 	missions_completed = int(data.get("missions_completed", 0))
+	campaign_stage = clampi(int(data.get("campaign_stage", 0)), 0, CareerCatalog.CAMPAIGN_STAGE_COUNT)
 	last_station_id = String(data.get("last_station_id", "kepler7"))
 	if not CareerCatalog.STATIONS.has(last_station_id):
 		last_station_id = "kepler7"
@@ -1741,6 +1902,7 @@ func _physics_process(delta: float) -> void:
 	_collision_cooldown = maxf(0.0, _collision_cooldown - delta)
 	_energy_notice_cooldown = maxf(0.0, _energy_notice_cooldown - delta)
 	_update_trade_lane_assist(delta)
+	_update_mission_runtime(delta)
 	if _capture_auto_fire or Input.is_action_pressed("fire_primary"):
 		_fire_primary()
 	_update_laser_bolts(delta)
@@ -1789,6 +1951,8 @@ func _update_notices(delta: float) -> void:
 
 func _update_objective() -> void:
 	if active_mission.is_empty():
+		return
+	if int(active_mission.get("required", 0)) <= 0:
 		return
 	if int(active_mission.get("progress", 0)) >= int(active_mission.get("required", 0)) and not _objective_return_announced:
 		_objective_return_announced = true
@@ -2792,6 +2956,18 @@ func _run_capture() -> void:
 			base_buy_commodity("water", 5)
 			base_menu._set_tab("trade")
 			await _wait_process_frames(12)
+		"delivery":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			var delivery_offer: Dictionary = {}
+			for candidate_offer: Dictionary in get_offers_for_station("kepler7"):
+				if String(candidate_offer.get("type", "")) == "delivery":
+					delivery_offer = candidate_offer
+					break
+			accept_mission(delivery_offer)
+			await _wait_physics_frames(16)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

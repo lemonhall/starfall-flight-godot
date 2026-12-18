@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.2.0 当前结果：单元 + 场景 **1086 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.3.0 当前结果：单元 + 场景 **1168 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -157,3 +157,14 @@
 - BaseMenu交易列“动态报价/库存”，买价相对基准高琥珀/低绿/基准淡蓝，状态消息显示成交后现价库存；酒吧顶部显示最紧俏本地行情（周期/百分比/库存）。截图新增 `economy.png`（买5水后15/10/存19）。
 - 验证：`_test_dynamic_economy` 覆盖新航程基线全等、买5水→stock19→买价15/卖10≥基准、超库存买20拒绝、BaseMenu动态成交消息、Helios卖5水+190/stock29/quote[46,36]、stock70→72上限/超卖拒绝、奢侈品stock3/买3→stock0/价升、advance 0→5→13tick回≥21、全市场stock/spread边界、存档恢复、v1旧档默认。旧回归中Kepler水库存重置24用于货舱测试；galaxy三跳ticks+3。全量1086断言0失败。
 - 下一轮P0任务结构/原创三幕；经济仍缺NPC商船/随机事件/生产链/扫描，列P1。
+
+## 任务结构与原创三幕主线（v2.3.0）
+
+完整对照/数据/流程/验收见 [missions-design.md](missions-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- `CareerCatalog`: MISSION_ITEMS加sealed_case/escort_core；commodity_name也查MISSION_ITEMS；_BOARD_EXTRAS3种（delivery: sealed_case×2,time150,同星域destination_pool local,reward1900/rep.06；escort: escort_core×1,slots[0,1,2],required0,time240,reward2700/rep.09；patrol: slots[],required3,waypoint_count3/radius110,time180,reward2200/rep.07）；make_offers把extras附加到每profile→6条，填destination/waypoint_seed/mission_item_qty；mission_target_text/type_label新文案。CAMPAIGN_STAGE_COUNT6、CAMPAIGN_STAGES六段原创《失重回声》（I-1 delivery kepler7→meridian_tech2400/.10；I-2 recovery meridian_tech2800/.10；II-1 escort meridian_tech→cinder_freeport3400/.12；II-2 assassinate cinder_freeport4600/.12；III-1 patrol abyss_watch5600/.15；III-2 assassinate abyss_watch9500/.20），campaign_mission(stage)填issuer_faction/is_campaign/campaign_stage/allow_gate true。
+- `UniverseCatalog.patrol_waypoints(system_id,seed,count)`确定性3D航点；Game新campaign_stage 0..6，get_campaign_status、get_mission_waypoints、_discard_mission_cargo；accept_mission检查delivery/escort容量并add_cargo、campaign不增job_serial、launch设置timer/waypoint_index/dest nav（跨域plan_route_to_system）；abandon移除mission cargo；is_mission_ready_at区分delivery/escort目的地+cargo、patrol issuer+progress；get_mission_objective_text/HUD timer；_update_mission_runtime处理patrol进点与limit递减；_fail_active_mission（alive超时失败、扣0.12、清货舱、不修复/不死亡）；_complete按qty扣货、campaign_stage++/campaign_complete；request_jump仅无active或allow_gate；_perform_jump为有slots的active重刷敌机；continue_after_result仅alivefalse才repair；save/load campaign_stage。
+- **真实bug修复**：`_ensure_system`只比较`current_system_id`会误信不一致变量导致错星域节点（由新任务测试暴露）；新增`_loaded_system_id`记录实际节点星域，ensure必须匹配它，否则重建。
+- UI：BaseMenu酒吧顶部主线块（幕/标题/简介/签发/奖励；可接时按钮否则指路/已完成档案）；HudView mission panel top line显示`T-MM:SS`，无progress合同显示“合同进行中”；GameHUD结果面板支持alive超时“合同失败”（原因/声誉-0.12/货舱丢失/不免费修）与campaign_complete note。截图新增delivery、重拍base-bar含campaign+6任务。
+- 验收：`_test_new_job_shapes`+`_test_original_campaign`完整覆盖（见README验证节与missions-design §验收）；全量1168断言0失败；bot仍intro 3/3,2900CR,136/115,84.6%,37.5s；18张截图实际看；本地exe冒烟。**exe不上传、无v2.3 Release**，只推main+tag v2.3.0。
+- 下一轮P1：派系巡逻/检查点/违禁品扫描/随机商船护航/经济事件；再武器硬点/炮塔/独立船模/星域扩容/终局。Campaign尚无独立NPC模型/对白轮播/过场/分支/配音；护航无实体友军。

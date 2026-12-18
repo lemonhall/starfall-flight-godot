@@ -319,6 +319,29 @@ func _row() -> HBoxContainer:
 func _render_bar(sid: String) -> void:
 	_section("酒吧与任务板", "JOB BOARD  //  完成签发基地的合同可获得信用点与声望")
 	_content.add_child(_label(String(game.call("get_market_headline", sid)), 13, CYAN, false, true))
+	var campaign: Dictionary = game.call("get_campaign_status")
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	if bool(campaign.get("completed", false)):
+		_content.add_child(_label("主线档案 // 《失重回声》三幕已完成", 16, GREEN, true))
+		_content.add_child(_label(String(campaign.get("brief", "")), 13, Color("#bfd3e2")))
+	else:
+		_content.add_child(_label("主线 // %s  [%d/%d]" % [String(campaign.get("act_title", "")), int(campaign.get("stage", 0)) + 1, int(campaign.get("total", 6))], 15, CYAN, true))
+		_content.add_child(_label(String(campaign.get("title", "")), 18, WHITE, true))
+		_content.add_child(_label(String(campaign.get("brief", "")), 14, Color("#bfd3e2")))
+		var campaign_mission: Dictionary = campaign.get("mission", {})
+		_content.add_child(_label("签发：%s  ·  奖励 %s CR  ·  声望 +%.2f" % [
+			String(campaign.get("issuer_title", "")), _format_number(int(campaign_mission.get("reward", 0))),
+			float(campaign_mission.get("rep_reward", 0.0)),
+		], 13, MUTED, false, true))
+		if bool(campaign.get("available_here", false)):
+			var campaign_button := _button("接取主线合同", true, 220.0, 38.0, 16)
+			campaign_button.pressed.connect(_on_accept.bind(campaign_mission))
+			_content.add_child(campaign_button)
+		elif not (game.active_mission as Dictionary).is_empty():
+			_content.add_child(_label("当前合同进行中；完成后回签发基地查看下一段主线。", 13, MUTED))
+		else:
+			_content.add_child(_label("下一段主线需前往 %s 的酒吧接取；可先用星图规划航线。" % String(campaign.get("issuer_title", "")), 13, AMBER))
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
 	if not (game.active_mission as Dictionary).is_empty():
 		var mission: Dictionary = game.active_mission
 		_content.add_child(_label("当前合同  //  %s" % String(mission.get("title", "")), 20, CYAN, true))

@@ -349,14 +349,26 @@ func _fill_result(victory: bool) -> void:
 		_result_title.add_theme_color_override("font_color", Color("#ffd485"))
 		_result_subtitle.text = "签发基地已接收飞行日志，合同结清。奖励 %s CR；货舱保留，靠港后进入基地服务。" % _format_number(int(stats.get("mission_reward", 0)))
 		_result_note.text = "提示：进入基地后可在酒吧接新合同、商品商跑价差、装备商维修和买补给、船商换船。已装升级与信用点随生涯自动保存。"
+		var completed: Dictionary = game.get("last_mission_result")
+		if bool(completed.get("campaign_complete", false)):
+			_result_note.text = "主线《失重回声》三幕全部完成：失真的遥测、灰烬回执与远星门都已归档。船、升级、信用点与货舱保留；之后仍可自由接合同。"
 		_result_retry.text = "进入基地   [ R ]"
-	else:
+	elif not bool((game.get("player") as PlayerShip).alive):
 		_result_kicker.text = "C A R E E R   //   T E L E M E T R Y   L O S T"
 		_result_title.text = "信号丢失"
 		_result_title.add_theme_color_override("font_color", RED)
 		_result_subtitle.text = "%s 的信标在碎石带内熄灭。船体、已装升级与信用点保留；货舱丢失，当前合同失败。" % String(CareerCatalog.ship_name(String(game.ship_id)))
 		_result_note.text = "你将在最近停靠的基地重新整备；船体与护盾会恢复，但消耗品/导弹不会免费补满。提示：先看盾型用 1–4 换炮，脉冲破盾。"
 		_result_retry.text = "在基地重新整备   [ R ]"
+	else:
+		var failed: Dictionary = game.get("last_mission_result")
+		var reason: String = String(failed.get("failure_reason", "合同条件未满足"))
+		_result_kicker.text = "C A R E E R   //   C O N T R A C T   F A I L E D"
+		_result_title.text = "合同失败"
+		_result_title.add_theme_color_override("font_color", AMBER)
+		_result_subtitle.text = "%s。当前合同失效，签发方声望 −0.12；货舱丢失，信用点、船与升级保留。" % reason
+		_result_note.text = "船体没有爆炸：你仍活着，返回最近停靠的基地时不会免费维修或补满消耗品。再次出发前可在酒吧/装备商重新整备。"
+		_result_retry.text = "返回最近基地   [ R ]"
 	var accuracy: float = 0.0
 	if int(stats.get("shots_fired", 0)) > 0:
 		accuracy = float(stats.get("shots_hit", 0)) / float(stats.get("shots_fired", 1)) * 100.0

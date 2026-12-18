@@ -1,6 +1,6 @@
 # STARFALL 战斗系统对齐设计（Freelancer 2003）
 
-状态：v1.1 战斗轮已实现并验收（实测见 §5）。v1.2生涯、v2.0星系地基、v2.1巡航/航道、v2.2动态经济都没有改战斗武器表或敌人规则；v2.2全量断言1086项，给非Kestrel座驾加外置航速/转向倍率，巡航只禁用武器/改变推进力，Kestrel与敌人基线仍1.0。本页 143项/5机/35.1s 是 v1.1 战斗轮的验收记录。适用范围：`scripts/core/combat_catalog.gd`、`scripts/game.gd`、`scripts/ship/player_ship.gd`、`scripts/ship/raider_ship.gd`、`scripts/ui/hud.gd`、`scripts/ui/hud_view.gd` 及对应测试。
+状态：v1.1 战斗轮已实现并验收（实测见 §5）。v1.2生涯、v2.0星系地基、v2.1巡航/航道、v2.2动态经济、v2.3任务/主线都没有改战斗武器表或敌人AI规则；v2.3全量断言1168项，非Kestrel航速/转向倍率仍外置，Kestrel与敌人基线1.0。本页 143项/5机/35.1s 是 v1.1 战斗轮的验收记录。适用范围：`scripts/core/combat_catalog.gd`、`scripts/game.gd`、`scripts/ship/player_ship.gd`、`scripts/ship/raider_ship.gd`、`scripts/ui/hud.gd`、`scripts/ui/hud_view.gd` 及对应测试。
 
 > v1.2.0 补给口径变更：**靠港不再自动补满**。船体维修/护盾电池/纳米机器人/反制/三类导弹改为装备商付费购买；新航程、换船、买升级才按新容量回满。下文 §2.5/§2.6/§4.4/§5 中“靠港补满”的条目是 v1.1 历史断言，现以 [career-design.md](career-design.md) 为准。
 

@@ -231,12 +231,89 @@ const SUPPLIES: Dictionary = {
 const BLACKBOX_ITEM: String = "blackbox"
 const MISSION_ITEMS: Dictionary = {
 	BLACKBOX_ITEM: {"name": "加密航行黑匣", "code": "Black Box", "description": "任务物品：带回签发基地交付，不能当商品出售。"},
+	"sealed_case": {"name": "封存数据匣", "code": "Sealed Courier Case", "description": "任务物品：时限速递/主线，占用货舱，送达目的基地后交付。"},
+	"escort_core": {"name": "护航核心", "code": "Convoy Core", "description": "任务物品：押运到目的基地；途中可能遇袭，核心到达才结算。"},
 }
 
 const BRIBE_COST: int = 500
 const BRIBE_REPUTATION: float = 0.15
 const MIN_JOB_REPUTATION: float = -0.25
 const HULL_REPAIR_PRICE: int = 2
+
+# Three extra board job shapes shared by every regional profile.
+# destination_station and waypoint_seed are filled by make_offers().
+const _BOARD_EXTRAS: Array = [
+	{
+		"type": "delivery", "title": "时限速递 · 封存数据匣",
+		"brief": "把封存数据匣送到 {destination}，限时靠港交付。{station} 的急件不等人。",
+		"slots": [], "target_slot": -1, "required": 0, "reward": 1900, "rep_reward": 0.06,
+		"mission_item": "sealed_case", "mission_item_qty": 2, "time_limit": 150.0,
+		"destination_pool": "local", "difficulty": 1,
+	},
+	{
+		"type": "escort", "title": "护航押运 · 密封核心",
+		"brief": "携带护航核心运到 {destination}。三架掠夺者会尾随；未必要全灭，活着把货送到才结算。",
+		"slots": [0, 1, 2], "target_slot": -1, "required": 0, "reward": 2700, "rep_reward": 0.09,
+		"mission_item": "escort_core", "mission_item_qty": 1, "time_limit": 240.0,
+		"destination_pool": "local", "difficulty": 3,
+	},
+	{
+		"type": "patrol", "title": "航标巡查 · 三处信号源",
+		"brief": "依次飞到三个巡查点（110m 范围）核对异常信号，然后回 {station} 交付。这一票没有护航火力。",
+		"slots": [], "target_slot": -1, "required": 3, "reward": 2200, "rep_reward": 0.07,
+		"mission_item": "", "time_limit": 180.0, "waypoint_count": 3, "waypoint_radius": 110.0,
+		"difficulty": 2,
+	},
+]
+
+# Original three-act campaign "失重回声 / The Weightless Echo".
+# Names, dialogue and story are original; only the mission-chain structure
+# follows Freelancer's campaign pacing (hub job -> clue -> border run -> finale).
+const CAMPAIGN_STAGE_COUNT: int = 6
+const CAMPAIGN_STAGES: Array = [
+	{
+		"act": 1, "act_title": "第一幕 · 静默航标", "title": "主线 I-1 · 失真的遥测",
+		"brief": "OFA 档案员米拉·梭恩发现开普勒外围航标反复播出一段不存在的遥测。把封存数据匣送到子午线精密所，让技师读出信号源头。",
+		"type": "delivery", "issuer_station": "kepler7", "destination_station": "meridian_tech",
+		"slots": [], "target_slot": -1, "required": 0, "reward": 2400, "rep_reward": 0.10,
+		"mission_item": "sealed_case", "mission_item_qty": 1, "time_limit": 300.0, "allow_gate": true, "waypoint_count": 0,
+	},
+	{
+		"act": 1, "act_title": "第一幕 · 静默航标", "title": "主线 I-2 · 被改写的信标",
+		"brief": "精密所技师读出数据匣：有人在子午星域改写了一座掠夺者导航中继机。击毁 2 号机，按 B 牵引它的黑匣，带回子午线精密所。",
+		"type": "recovery", "issuer_station": "meridian_tech", "destination_station": "",
+		"slots": [1, 2, 3], "target_slot": 2, "required": 1, "reward": 2800, "rep_reward": 0.10,
+		"mission_item": BLACKBOX_ITEM, "mission_item_qty": 1, "time_limit": 0.0, "allow_gate": true, "waypoint_count": 0,
+	},
+	{
+		"act": 2, "act_title": "第二幕 · 灰烬回执", "title": "主线 II-1 · 穿越灰烬",
+		"brief": "黑匣里的坐标指向灰烬边疆的自由港。把一枚“灰烬回执”核心经跳跃门送到灰烬自由港；尾随的掠夺者不必全灭，但核心要活着到。",
+		"type": "escort", "issuer_station": "meridian_tech", "destination_station": "cinder_freeport",
+		"slots": [0, 1, 2], "target_slot": -1, "required": 0, "reward": 3400, "rep_reward": 0.12,
+		"mission_item": "escort_core", "mission_item_qty": 1, "time_limit": 360.0, "allow_gate": true, "waypoint_count": 0,
+	},
+	{
+		"act": 2, "act_title": "第二幕 · 灰烬回执", "title": "主线 II-2 · 清账人",
+		"brief": "自由港的收信人认出：替打捞团伙清账的“清账人·赫尔”正带护航在港外。只击毁槽位 4 的头目，回灰烬自由港领下一段坐标。",
+		"type": "assassinate", "issuer_station": "cinder_freeport", "destination_station": "",
+		"slots": [3, 4], "target_slot": 4, "required": 1, "reward": 4600, "rep_reward": 0.12,
+		"mission_item": "", "time_limit": 0.0, "allow_gate": true, "waypoint_count": 0,
+	},
+	{
+		"act": 3, "act_title": "第三幕 · 远星门", "title": "主线 III-1 · 远星门的三个刻度",
+		"brief": "坐标指向深渊星域。远星门观测所请你依次飞到三个异常刻度（125m 范围）记录回波，再回深渊前哨交付。",
+		"type": "patrol", "issuer_station": "abyss_watch", "destination_station": "",
+		"slots": [], "target_slot": -1, "required": 3, "reward": 5600, "rep_reward": 0.15,
+		"mission_item": "", "time_limit": 300.0, "allow_gate": true, "waypoint_count": 3, "waypoint_radius": 125.0, "waypoint_seed": 71,
+	},
+	{
+		"act": 3, "act_title": "第三幕 · 远星门", "title": "主线 III-2 · 静默回声",
+		"brief": "回波在三号刻度汇成一个正在回答信号的掠夺者指挥机“静默回声”。击毁槽位 4 头目，切断它对远星门的呼叫，回深渊前哨完成档案。",
+		"type": "assassinate", "issuer_station": "abyss_watch", "destination_station": "",
+		"slots": [1, 4], "target_slot": 4, "required": 1, "reward": 9500, "rep_reward": 0.20,
+		"mission_item": "", "time_limit": 0.0, "allow_gate": true, "waypoint_count": 0,
+	},
+]
 
 const _TEMPLATES: Dictionary = {
 	"kepler7": [
@@ -348,8 +425,8 @@ static func market_price(station_id: String, item_id: String) -> Array:
 
 
 static func commodity_name(item_id: String) -> String:
-	if item_id == BLACKBOX_ITEM:
-		return String(MISSION_ITEMS[BLACKBOX_ITEM]["name"])
+	if MISSION_ITEMS.has(item_id):
+		return String(MISSION_ITEMS[item_id]["name"])
 	return String(COMMODITIES.get(item_id, {}).get("name", item_id))
 
 
@@ -395,6 +472,23 @@ static func reputation_label(value: float) -> String:
 	return "盟友"
 
 
+static func campaign_mission(stage: int) -> Dictionary:
+	if stage < 0 or stage >= CAMPAIGN_STAGES.size():
+		return {}
+	var mission: Dictionary = (CAMPAIGN_STAGES[stage] as Dictionary).duplicate(true)
+	mission["id"] = "campaign-%d" % (stage + 1)
+	mission["campaign_stage"] = stage
+	mission["is_campaign"] = true
+	var issuer: String = String(mission.get("issuer_station", "kepler7"))
+	mission["issuer_faction"] = String(STATIONS.get(issuer, {}).get("issuer", "ofa"))
+	mission["progress"] = 0
+	mission["mission_item_collected"] = false
+	mission["mission_item_qty"] = int(mission.get("mission_item_qty", 1))
+	mission["time_limit"] = float(mission.get("time_limit", 0.0))
+	mission["allow_gate"] = bool(mission.get("allow_gate", false))
+	return mission
+
+
 static func starter_mission() -> Dictionary:
 	var mission: Dictionary = _TEMPLATES["kepler7"][0].duplicate(true)
 	mission["id"] = "intro-clear-3"
@@ -411,7 +505,8 @@ static func starter_mission() -> Dictionary:
 static func make_offers(station_id: String, job_serial: int) -> Array:
 	var result: Array = []
 	var profile: String = String(STATIONS.get(station_id, {}).get("job_profile", station_id))
-	var templates: Array = _TEMPLATES.get(profile, _TEMPLATES["frontier"])
+	var templates: Array = (_TEMPLATES.get(profile, _TEMPLATES["frontier"]) as Array).duplicate(true)
+	templates.append_array(_BOARD_EXTRAS)
 	var station_issuer: String = String(STATIONS.get(station_id, {}).get("issuer", "ofa"))
 	for offset: int in templates.size():
 		var index: int = (job_serial + offset) % templates.size()
@@ -421,6 +516,21 @@ static func make_offers(station_id: String, job_serial: int) -> Array:
 		offer["issuer_station"] = station_id
 		offer["issuer_faction"] = station_issuer
 		offer["brief"] = String(offer.get("brief", "")).replace("{station}", station_title(station_id))
+		offer["mission_item_qty"] = int(offer.get("mission_item_qty", 1))
+		offer["time_limit"] = float(offer.get("time_limit", 0.0))
+		if String(offer.get("destination_pool", "")) == "local" or offer.has("destination_station") and String(offer.get("destination_station", "")) == "" and String(offer.get("type", "")) in ["delivery", "escort"]:
+			var system_id: String = system_id_for_station(station_id)
+			var candidates: Array[String] = []
+			for candidate_id: String in UniverseCatalog.bases_in_system(system_id):
+				if candidate_id != station_id:
+					candidates.append(candidate_id)
+			if not candidates.is_empty():
+				var destination: String = candidates[(job_serial + offset) % candidates.size()]
+				offer["destination_station"] = destination
+				offer["destination_system_id"] = system_id
+				offer["brief"] = String(offer.get("brief", "")).replace("{destination}", station_title(destination))
+		if String(offer.get("type", "")) == "patrol":
+			offer["waypoint_seed"] = int(offer.get("waypoint_seed", 0)) + job_serial * 7 + offset * 13
 		offer["progress"] = 0
 		offer["mission_item_collected"] = false
 		result.append(offer)
@@ -430,7 +540,19 @@ static func make_offers(station_id: String, job_serial: int) -> Array:
 static func mission_target_text(mission: Dictionary) -> String:
 	var required: int = int(mission.get("required", 0))
 	var target_slot: int = int(mission.get("target_slot", -1))
-	var station: String = String(mission.get("issuer_station", "kepler7"))
+	var type: String = String(mission.get("type", ""))
+	if type == "delivery" or type == "escort":
+		var destination: String = String(mission.get("destination_station", ""))
+		var item_name: String = commodity_name(String(mission.get("mission_item", "")))
+		var time_limit: float = float(mission.get("time_limit", 0.0))
+		return "%s %s×%d → %s · 限时 %.0fs" % [
+			"送达" if type == "delivery" else "押运", item_name, int(mission.get("mission_item_qty", 1)),
+			station_title(destination), time_limit,
+		]
+	if type == "patrol":
+		return "依次巡查 %d 个航点 · 半径 %.0fm · 限时 %.0fs" % [
+			int(mission.get("waypoint_count", 3)), float(mission.get("waypoint_radius", 110.0)), float(mission.get("time_limit", 0.0)),
+		]
 	if target_slot >= 0:
 		return "击毁指定目标（槽位 %d）" % target_slot
 	return "击毁 %d 架掠夺者" % required
@@ -444,5 +566,11 @@ static func mission_type_label(type_id: String) -> String:
 			return "回收 / TRACTOR LOOT"
 		"assassinate":
 			return "斩首 / ASSASSINATE"
+		"delivery":
+			return "时限速递 / COURIER"
+		"escort":
+			return "护航押运 / ESCORT"
+		"patrol":
+			return "航标巡查 / PATROL"
 		_:
 			return type_id.to_upper()

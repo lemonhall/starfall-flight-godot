@@ -378,3 +378,16 @@ static func trade_lane_for_system(system_id: String) -> Dictionary:
 static func _quadratic(a: Vector3, control: Vector3, b: Vector3, t: float) -> Vector3:
 	var omt: float = 1.0 - t
 	return a * omt * omt + control * 2.0 * omt * t + b * t * t
+
+
+static func patrol_waypoints(system_id: String, seed_value: int, count: int = 3) -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	if not SYSTEMS.has(system_id):
+		return result
+	var base_angle: float = float(seed_value % 17) * 0.73 + float(maxi(0, SYSTEM_ORDER.find(system_id))) * 0.41
+	for index: int in count:
+		var angle: float = base_angle + TAU * float(index) / float(maxi(1, count)) + 0.21 * float((seed_value + index) % 3)
+		var radius: float = 310.0 + float((seed_value + index * 5) % 3) * 92.0
+		var height: float = sin(float(seed_value + index * 3) * 1.31) * 135.0
+		result.append(Vector3(cos(angle) * radius, height, sin(angle) * radius))
+	return result

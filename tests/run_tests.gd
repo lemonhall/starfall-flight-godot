@@ -182,14 +182,23 @@ func _test_career_catalog() -> void:
 	for station_id: String in CareerCatalog.STATION_ORDER:
 		var offers: Array = CareerCatalog.make_offers(station_id, 0)
 		var types: Array = []
-		var valid: bool = offers.size() == 3
+		var valid: bool = offers.size() == 6
 		for offer: Dictionary in offers:
 			types.append(String(offer["type"]))
-			valid = valid and int(offer["required"]) > 0 and int(offer["reward"]) > 0 and String(offer["issuer_station"]) == station_id
+			valid = valid and int(offer["required"]) >= 0 and int(offer["reward"]) > 0 and String(offer["issuer_station"]) == station_id
 			valid = valid and (int(offer["target_slot"]) == -1 or (offer["slots"] as Array).has(int(offer["target_slot"])))
 			if String(offer["type"]) == "recovery":
 				valid = valid and String(offer["mission_item"]) == CareerCatalog.BLACKBOX_ITEM
-		_check(valid and types.has("clear") and types.has("recovery") and types.has("assassinate"), "%s job board offers valid clear, recovery and assassinate templates" % station_id)
+			if String(offer["type"]) in ["clear", "recovery", "assassinate"]:
+				valid = valid and int(offer["required"]) > 0
+			if String(offer["type"]) in ["delivery", "escort"]:
+				var destination: String = String(offer.get("destination_station", ""))
+				valid = valid and not destination.is_empty() and destination != station_id and CareerCatalog.system_id_for_station(destination) == CareerCatalog.system_id_for_station(station_id)
+				valid = valid and int(offer.get("mission_item_qty", 0)) > 0 and float(offer.get("time_limit", 0.0)) > 0.0 and not String(offer.get("mission_item", "")).is_empty()
+				valid = valid and String(offer.get("brief", "")).contains(CareerCatalog.station_title(destination))
+			if String(offer["type"]) == "patrol":
+				valid = valid and int(offer["required"]) == 3 and int(offer.get("waypoint_count", 0)) == 3 and float(offer.get("waypoint_radius", 0.0)) >= 100.0 and float(offer.get("time_limit", 0.0)) > 0.0
+		_check(valid and types.has("clear") and types.has("recovery") and types.has("assassinate") and types.has("delivery") and types.has("escort") and types.has("patrol"), "%s job board offers all six valid job shapes" % station_id)
 	_check(CareerCatalog.make_offers("kepler7", 1)[0]["title"] != CareerCatalog.make_offers("kepler7", 0)[0]["title"], "job offers rotate with job_serial")
 	_check(CareerCatalog.starter_mission()["type"] == "clear" and int(CareerCatalog.starter_mission()["required"]) == 3 and int(CareerCatalog.starter_mission()["reward"]) == 1700, "starter contract is a 3-raider clear for 1700 CR")
 	_check(CareerCatalog.reputation_label(-0.8) == "敌对" and CareerCatalog.reputation_label(0.0) == "中立" and CareerCatalog.reputation_label(0.8) == "盟友", "reputation labels cover hostile, neutral and allied bands")
@@ -318,6 +327,8 @@ func _test_runtime() -> void:
 	await _test_galaxy_foundation(game, player)
 	await _test_travel_assists(game, player)
 	await _test_dynamic_economy(game, player)
+	await _test_new_job_shapes(game, player)
+	await _test_original_campaign(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1039,7 +1050,7 @@ func _test_mission_career(game: Node, player: PlayerShip) -> void:
 	_check(bool(game.call("abandon_active_mission")), "a docked pilot can abandon the active contract with a reputation penalty")
 	_check((game.get("active_mission") as Dictionary).is_empty() and _near(float((game.get("reputation") as Dictionary)["ofa"]), CareerCatalog.START_REPUTATION["ofa"] - 0.06), "abandoning clears the contract and deducts 0.06 from the issuer")
 	var opening_offers: Array = game.call("get_offers_for_station", "kepler7")
-	_check(opening_offers.size() == 3 and game.get("base_menu").visible, "Kepler-7 bar exposes three rotating job offers")
+	_check(opening_offers.size() == 6 and game.get("base_menu").visible, "Kepler-7 bar exposes six rotating job offers including the three new shapes")
 	game.get("base_menu")._set_tab("trade")
 	game.get("base_menu")._set_tab("bar")
 	_check(game.get("base_menu")._status.text.is_empty(), "switching base tabs refreshes without runtime errors")
@@ -1140,7 +1151,7 @@ func _test_mission_career(game: Node, player: PlayerShip) -> void:
 	game.get("base_menu")._set_tab("bar")
 	game.set("credits", 1000)
 	_check(bool(game.call("base_bribe")) and int(game.get("credits")) == 500 and _near(float((game.get("reputation") as Dictionary)["ofa"]), -0.15), "bribing deducts 500 CR and adds 0.15 to the docked issuer's reputation")
-	_check((game.call("get_offers_for_station", "kepler7") as Array).size() == 3, "once back above -0.25 the job board reopens")
+	_check((game.call("get_offers_for_station", "kepler7") as Array).size() == 6, "once back above -0.25 the six-offer job board reopens")
 	offer = _offer_of_type(game, "kepler7", "clear")
 	_check(bool(game.call("accept_mission", offer)), "accept a mission after bribe")
 	await physics_frame
@@ -1466,3 +1477,283 @@ func _test_dynamic_economy(game: Node, player: PlayerShip) -> void:
 	game.call("_enter_base", "kepler7")
 	base_menu._set_tab("bar")
 	_check(base_menu._content.get_child_count() > 2 and base_menu._status.text.is_empty(), "bar with the dynamic market headline renders after loading")
+
+
+func _test_new_job_shapes(game: Node, player: PlayerShip) -> void:
+	print("-- new job shapes: timed courier, cargo escort, waypoint patrol")
+	game.call("start_game", false)
+	await physics_frame
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	var base_menu: BaseMenu = game.get("base_menu")
+	base_menu._set_tab("bar")
+	_check(bool(game.call("abandon_active_mission")), "abandon intro at Kepler to use the expanded bar board")
+	_check(base_menu._content.get_child_count() > 3, "bar renders campaign + six-job board")
+	var ofa_before: float = float((game.get("reputation") as Dictionary)["ofa"])
+
+	# Timed courier delivery in the current system: real cargo item, timer, destination-only delivery.
+	var offer: Dictionary = _offer_of_type(game, "kepler7", "delivery")
+	_check(not offer.is_empty() and String(offer.get("destination_station", "")) != "", "board has a timed delivery offer with a real destination")
+	var destination: String = String(offer.get("destination_station", ""))
+	var qty: int = int(offer.get("mission_item_qty", 2))
+	var credits_before: int = int(game.get("credits"))
+	_check(bool(game.call("accept_mission", offer)) and game.get("state") == "playing", "accept timed delivery launches flight")
+	_check(int((game.get("cargo") as Dictionary).get("sealed_case", 0)) == qty and String((game.get("active_mission") as Dictionary).get("type", "")) == "delivery", "courier loads the sealed data case into the cargo hold")
+	var panel: Dictionary = game.call("get_mission_panel_data")
+	_check(float(panel.get("timer", 0.0)) > 0.0 and String(panel.get("objective", "")).contains("靠港交付"), "courier HUD shows an active countdown and delivery objective")
+	_check(bool(game.get("travel_route") is Array) and int((game.get("travel_route") as Array).size()) == 0 and String(game.call("get_nav_target_info").id) == destination, "local courier points navigation at its destination base")
+	var destination_node: RelayStation = game.call("get_station_by_id", destination)
+	player.global_position = destination_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory", "docking at the courier destination completes the delivery")
+	_check(int(game.get("credits")) == credits_before + int(offer.get("reward", 0)) and int((game.get("cargo") as Dictionary).get("sealed_case", 0)) == 0, "delivery pays reward once and consumes both sealed cases")
+	game.call("continue_after_result")
+	await process_frame
+	_check(game.get("state") == "docked" and String(game.get("docked_station_id")) == destination, "courier result R enters destination base")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+
+	# Timer expiry is a real failed contract (no death, no free hull repair, reputation penalty, cargo loss).
+	credits_before = int(game.get("credits"))
+	ofa_before = float((game.get("reputation") as Dictionary)["ofa"])
+	offer = _offer_of_type(game, "kepler7", "delivery")
+	_check(bool(game.call("accept_mission", offer)), "accept second delivery for timeout test")
+	player.hull = 77.0
+	(game.get("active_mission") as Dictionary)["deadline_remaining"] = 0.05
+	for i: int in 4:
+		await physics_frame
+	_check(game.get("state") == "dead" and player.alive and (game.get("active_mission") as Dictionary).is_empty() and (game.get("cargo") as Dictionary).is_empty(), "delivery timer expiry fails the contract without killing the pilot")
+	_check(String((game.get("last_mission_result") as Dictionary).get("failure_reason", "")).contains("时限"), "timeout result records a deadline reason")
+	_check(int(game.get("credits")) == credits_before and _near(float((game.get("reputation") as Dictionary)["ofa"]), ofa_before - 0.12), "timeout loses the contract with 0.12 issuer reputation penalty and keeps credits")
+	game.call("continue_after_result")
+	await process_frame
+	_check(game.get("state") == "docked" and String(game.get("docked_station_id")) == "kepler7" and _near(player.hull, 77.0), "timeout returns to last base without free hull repair")
+
+	# Escort: cargo core + raiders present; destination delivery completes even if raiders remain.
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	credits_before = int(game.get("credits"))
+	offer = _offer_of_type(game, "kepler7", "escort")
+	_check(not offer.is_empty(), "board has an escort offer")
+	_check(bool(game.call("accept_mission", offer)), "accept escort loads its cargo core")
+	_check(int((game.get("cargo") as Dictionary).get("escort_core", 0)) == 1 and int((game.get("active_mission") as Dictionary).get("required", -1)) == 0, "escort adds one convoy core and requires zero kills")
+	_check(_active_raider_slots(game) == [0, 1, 2], "escort spawns the three-slot raider screen")
+	destination = String(offer.get("destination_station", ""))
+	destination_node = game.call("get_station_by_id", destination)
+	player.global_position = destination_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("credits")) == credits_before + int(offer.get("reward", 0)), "escort completes at destination by delivering the core; killing all raiders is not required")
+	_check(not (game.get("cargo") as Dictionary).has("escort_core"), "escort delivery consumes the convoy core")
+	game.call("continue_after_result")
+	await process_frame
+	_check(game.get("state") == "docked", "escort result returns to base")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+
+	# Patrol: visit three waypoints in order; no raiders; then return to issuer.
+	credits_before = int(game.get("credits"))
+	offer = _offer_of_type(game, "kepler7", "patrol")
+	_check(not offer.is_empty(), "board has a waypoint patrol offer")
+	_check(bool(game.call("accept_mission", offer)), "accept patrol")
+	_check(String((game.get("active_mission") as Dictionary).get("type", "")) == "patrol" and _active_raider_slots(game).is_empty(), "patrol launches without raiders")
+	var waypoints: Array[Vector3] = game.call("get_mission_waypoints", game.get("active_mission"))
+	_check(waypoints.size() == 3, "patrol generates three ordered waypoints")
+	for index: int in waypoints.size():
+		player.global_position = waypoints[index]
+		player.linear_velocity = Vector3.ZERO
+		player.reset_physics_interpolation()
+		await physics_frame
+		await physics_frame
+		_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == index + 1, "patrol advances only after entering waypoint %d radius" % (index + 1))
+	_check(String(game.call("get_mission_objective_text")).contains("返回") and String(game.call("get_mission_objective_text")).contains("靠港交付"), "patrol objective changes to return-to-issuer after the third waypoint")
+	var issuer_node: RelayStation = game.get("station")
+	player.global_position = issuer_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("credits")) == credits_before + int(offer.get("reward", 0)), "patrol pays its reward only after returning to issuer")
+	game.call("continue_after_result")
+	await process_frame
+	_check(game.get("state") == "docked" and String(game.get("docked_station_id")) == "kepler7", "patrol result returns to Kepler base")
+
+
+func _follow_planned_route(game: Node, player: PlayerShip) -> int:
+	var jumps: int = 0
+	while (game.get("travel_route") as Array).size() > 1 and jumps < 10:
+		var nav: Dictionary = game.call("get_nav_target_info")
+		if String(nav.get("kind", "")) != "gate":
+			break
+		player.global_position = nav.position
+		player.linear_velocity = Vector3.ZERO
+		player.angular_velocity = Vector3.ZERO
+		player.reset_physics_interpolation()
+		var jumped: bool = bool(game.call("request_jump"))
+		await process_frame
+		if not jumped:
+			break
+		jumps += 1
+	return jumps
+
+
+func _test_original_campaign(game: Node, player: PlayerShip) -> void:
+	print("-- original three-act campaign: The Weightless Echo")
+	game.call("start_game", false)
+	await physics_frame
+	_check(int(game.get("campaign_stage")) == 0 and not bool((game.call("get_campaign_status") as Dictionary).get("completed", true)), "new career has the original campaign at stage 0 of 6")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "clear intro to open the campaign contact at Kepler")
+	var status: Dictionary = game.call("get_campaign_status")
+	_check(bool(status.get("available_here", false)) and int(status.get("stage", -1)) == 0 and String(status.get("issuer_station", "")) == "kepler7", "act I scene 1 is available at the Kepler bar")
+	var base_menu: BaseMenu = game.get("base_menu")
+	base_menu._set_tab("bar")
+	_check(base_menu._content.get_child_count() > 5, "bar renders campaign block plus six jobs")
+	var job_before: int = int(game.get("job_serial"))
+	var credits_before: int = int(game.get("credits"))
+	_check(bool(game.call("accept_mission", status.get("mission", {}))) and String((game.get("active_mission") as Dictionary).get("type", "")) == "delivery", "accept campaign I-1 courier")
+	_check(int(game.get("job_serial")) == job_before and bool((game.get("active_mission") as Dictionary).get("is_campaign", false)) and int((game.get("cargo") as Dictionary).get("sealed_case", 0)) == 1, "campaign accepts without rotating the job board, flags itself, and loads one story cargo")
+	_check(String((game.get("active_mission") as Dictionary).get("destination_station", "")) == "meridian_tech" and bool((game.get("active_mission") as Dictionary).get("allow_gate", false)) and int((game.get("travel_route") as Array).size()) >= 2, "I-1 cross-system courier plans a gate route and permits travel with a contract")
+	var ticks_before: int = int(game.get("market_ticks"))
+	var jumps: int = await _follow_planned_route(game, player)
+	_check(jumps == 1 and String(game.get("current_system_id")) == "meridian" and String(game.get("nav_station_id")) == "meridian_tech" and bool((game.get("active_mission") as Dictionary).get("is_campaign", false)) and int((game.get("cargo") as Dictionary).get("sealed_case", 0)) == 1, "I-1 jumps to Meridian with the mission and its cargo intact, navigation at Meridian Tech")
+	_check(int(game.get("market_ticks")) == ticks_before + 1, "campaign gate travel advances the market cycle")
+	var dest_node: RelayStation = game.call("get_station_by_id", "meridian_tech")
+	player.global_position = dest_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("campaign_stage")) == 1, "deliver I-1 at Meridian Tech advances campaign to stage 1")
+	_check(int(game.get("credits")) == credits_before + 2400 and not (game.get("cargo") as Dictionary).has("sealed_case") and not bool((game.get("last_mission_result") as Dictionary).get("campaign_complete", true)), "I-1 pays 2400 CR, consumes its case, campaign not yet complete")
+	game.call("continue_after_result")
+	await process_frame
+	_check(game.get("state") == "docked" and String(game.get("docked_station_id")) == "meridian_tech" and bool((game.call("get_campaign_status") as Dictionary).get("available_here", false)), "I-2 is offered at Meridian Tech bar after entering base")
+
+	# Act I scene 2: recovery with the real black-box tractor loop.
+	status = game.call("get_campaign_status")
+	credits_before = int(game.get("credits"))
+	_check(bool(game.call("accept_mission", status.get("mission", {}))) and String((game.get("active_mission") as Dictionary).get("type", "")) == "recovery" and int((game.get("active_mission") as Dictionary).get("target_slot", -1)) == 2, "accept I-2 recovery targeting slot 2")
+	(game.get("enemies")[2] as RaiderShip).take_damage(999.0, player.global_position)
+	await physics_frame
+	_check(int(game.get("kills")) == 1 and int((game.get("active_mission") as Dictionary).get("progress", 0)) == 1, "I-2 target kill advances its objective")
+	var blackbox: Dictionary = _pickup_of_item(game, CareerCatalog.BLACKBOX_ITEM)
+	_check(not blackbox.is_empty(), "I-2 target drops the black box")
+	player.global_position = blackbox.position
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	game.call("_tractor_loot")
+	dest_node = game.call("get_station_by_id", "meridian_tech")
+	player.global_position = dest_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("campaign_stage")) == 2, "I-2 delivery advances campaign to stage 2")
+	_check(int(game.get("credits")) == credits_before + 2800 and not (game.get("cargo") as Dictionary).has(CareerCatalog.BLACKBOX_ITEM), "I-2 pays 2800 CR and consumes the black box")
+	game.call("continue_after_result")
+	await process_frame
+
+	# Act II scene 1: cargo escort across systems; enemies spawn again after each gate arrival.
+	status = game.call("get_campaign_status")
+	credits_before = int(game.get("credits"))
+	_check(bool(game.call("accept_mission", status.get("mission", {}))) and String((game.get("active_mission") as Dictionary).get("type", "")) == "escort" and int((game.get("cargo") as Dictionary).get("escort_core", 0)) == 1, "accept II-1 escort with one convoy core")
+	_check(String((game.get("active_mission") as Dictionary).get("destination_station", "")) == "cinder_freeport" and bool((game.get("active_mission") as Dictionary).get("allow_gate", false)), "II-1 targets Cinder Freeport and permits gates")
+	jumps = await _follow_planned_route(game, player)
+	_check(jumps >= 1 and String(game.get("current_system_id")) == "cinder" and String(game.get("nav_station_id")) == "cinder_freeport" and int((game.get("cargo") as Dictionary).get("escort_core", 0)) == 1, "II-1 reaches Cinder with core and mission intact")
+	_check(_active_raider_slots(game) == [0, 1, 2], "II-1 respawns its three-slot raider screen in the arrival system")
+	dest_node = game.call("get_station_by_id", "cinder_freeport")
+	player.global_position = dest_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("campaign_stage")) == 3, "II-1 delivering the core to Cinder Freeport advances to stage 3")
+	_check(int(game.get("credits")) == credits_before + 3400 and not (game.get("cargo") as Dictionary).has("escort_core"), "II-1 pays 3400 CR and consumes core")
+	game.call("continue_after_result")
+	await process_frame
+
+	# Act II scene 2: kill only the designated ace.
+	status = game.call("get_campaign_status")
+	credits_before = int(game.get("credits"))
+	_check(bool(game.call("accept_mission", status.get("mission", {}))) and String((game.get("active_mission") as Dictionary).get("type", "")) == "assassinate" and _active_raider_slots(game) == [3, 4], "accept II-2 assassination with escort slot 3 and ace slot 4")
+	(game.get("enemies")[3] as RaiderShip).take_damage(999.0, player.global_position)
+	await physics_frame
+	_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == 0 and int(game.get("kills")) == 0, "II-2 escort kill does not advance the campaign objective")
+	(game.get("enemies")[4] as RaiderShip).take_damage(999.0, player.global_position)
+	await physics_frame
+	_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == 1 and int(game.get("kills")) == 1, "II-2 ace kill completes the objective")
+	dest_node = game.call("get_station_by_id", "cinder_freeport")
+	player.global_position = dest_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("campaign_stage")) == 4 and int(game.get("credits")) == credits_before + 4600, "II-2 pays 4600 CR and advances campaign to act III stage 4")
+	game.call("continue_after_result")
+	await process_frame
+
+	# Travel free to Abyss and dock at Abyss Watch for act III.
+	_check((game.get("active_mission") as Dictionary).is_empty(), "after act II there is no active contract before travelling to act III")
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and String(game.get("current_system_id")) == "cinder", "leaving Cinder Freeport enters free flight")
+	_check(bool(game.call("plan_route_to_system", "abyss", "abyss_watch")), "star map plans Cinder -> Abyss with Abyss Watch as destination")
+	jumps = await _follow_planned_route(game, player)
+	_check(jumps >= 1 and String(game.get("current_system_id")) == "abyss" and String(game.get("nav_station_id")) == "abyss_watch", "free flight reaches Abyss navigation at Abyss Watch")
+	var watch_node: RelayStation = game.call("get_station_by_id", "abyss_watch")
+	player.global_position = watch_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "docked" and String(game.get("docked_station_id")) == "abyss_watch" and int(game.get("campaign_stage")) == 4, "docking at Abyss Watch opens the act III contact at stage 4")
+
+	# Act III scene 1: three-waypoint patrol.
+	status = game.call("get_campaign_status")
+	credits_before = int(game.get("credits"))
+	_check(bool(status.get("available_here", false)) and bool(game.call("accept_mission", status.get("mission", {}))) and String((game.get("active_mission") as Dictionary).get("type", "")) == "patrol", "accept III-1 patrol at Abyss Watch")
+	_check(_active_raider_slots(game).is_empty(), "III-1 patrol has no raider screen")
+	var waypoints: Array[Vector3] = game.call("get_mission_waypoints", game.get("active_mission"))
+	_check(waypoints.size() == 3, "III-1 has three ordered waypoints")
+	for index: int in waypoints.size():
+		player.global_position = waypoints[index]
+		player.linear_velocity = Vector3.ZERO
+		player.reset_physics_interpolation()
+		await physics_frame
+		await physics_frame
+		_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == index + 1, "III-1 waypoint %d/3 recorded" % (index + 1))
+	player.global_position = watch_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("campaign_stage")) == 5 and int(game.get("credits")) == credits_before + 5600, "III-1 pays 5600 CR and advances campaign to final stage 5")
+	game.call("continue_after_result")
+	await process_frame
+
+	# Act III finale.
+	status = game.call("get_campaign_status")
+	credits_before = int(game.get("credits"))
+	_check(bool(game.call("accept_mission", status.get("mission", {}))), "accept III-2 finale")
+	_check(String((game.get("active_mission") as Dictionary).get("title", "")).contains("静默回声") and _active_raider_slots(game) == [1, 4], "finale is the original Silent Echo ace hunt with escort slot 1 + ace 4")
+	(game.get("enemies")[1] as RaiderShip).take_damage(999.0, player.global_position)
+	await physics_frame
+	_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == 0, "finale escort kill is not enough")
+	(game.get("enemies")[4] as RaiderShip).take_damage(999.0, player.global_position)
+	await physics_frame
+	_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == 1, "finale ace kill completes the hunt")
+	player.global_position = watch_node.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("campaign_stage")) == 6, "finishing III-2 completes campaign stage 6")
+	_check(int(game.get("credits")) == credits_before + 9500 and bool((game.get("last_mission_result") as Dictionary).get("campaign_complete", false)), "finale pays 9500 CR and marks the campaign complete")
+	game.call("continue_after_result")
+	await process_frame
+	var done_status: Dictionary = game.call("get_campaign_status")
+	_check(bool(done_status.get("completed", false)) and String(done_status.get("title", "")).contains("档案完成"), "completed campaign exposes archive-complete status")
+	base_menu._set_tab("bar")
+	_check(base_menu._content.get_child_count() > 2, "base bar renders completed campaign archive block")
+
+	# Campaign progress persists in the normal save.
+	var temp_path: String = "user://starfall_test_campaign_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes completed campaign state")
+	game.set("campaign_stage", 0)
+	_check(bool(game.call("_load_career")) and int(game.get("campaign_stage")) == 6 and String(game.get("last_station_id")) == "abyss_watch", "load restores campaign stage 6 and Abyss Watch last base")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	game.call("_enter_base", "abyss_watch")
+	_check(bool((game.call("get_campaign_status") as Dictionary).get("completed", false)), "after loading, campaign remains complete")

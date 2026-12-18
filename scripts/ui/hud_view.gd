@@ -196,9 +196,13 @@ func _draw_mission_panel(w: float, _h: float) -> void:
 	var data: Dictionary = game.call("get_mission_panel_data")
 	var kills: int = int(data.get("progress", 0))
 	var goal: int = int(data.get("goal", 0))
-	_text(origin + Vector2(18, 23), "C A R E E R  //  %s" % String(data.get("type", "FREE FLIGHT")), 12, CYAN, font_mono)
+	var code_line: String = "C A R E E R  //  %s" % String(data.get("type", "FREE FLIGHT"))
+	var mission_timer: float = float(data.get("timer", 0.0))
+	if mission_timer > 0.0:
+		code_line += "  //  T-%02d:%02d" % [int(floorf(mission_timer / 60.0)), int(floorf(fmod(mission_timer, 60.0)))]
+	_text(origin + Vector2(18, 23), code_line, 12, CYAN, font_mono)
 	_text(origin + Vector2(18, 52), String(data.get("title", "自由航行")), 22, WHITE, font_bold)
-	_text(origin + Vector2(18, 79), "掠 夺 者 已 清 除" if goal > 0 else "当 前 无 合 同", 13, MUTED, font_ui)
+	_text(origin + Vector2(18, 79), "掠 夺 者 已 清 除" if goal > 0 else ("合 同 进 行 中" if bool(data.get("has_contract", false)) else "当 前 无 合 同"), 13, MUTED, font_ui)
 	# Segmented kill tally.
 	var tally_x: float = origin.x + 162.0
 	for i: int in goal:
