@@ -19,6 +19,12 @@ const STALKER: StringName = &"stalker"
 
 const SHIELD_ORDER: Array[StringName] = [GRAVITON, MOLECULAR, POSITRON]
 const WEAPON_ORDER: Array[StringName] = [PHOTON, PULSE, PARTICLE, TACHYON]
+const WEAPON_PRICES: Dictionary = {
+	PHOTON: 1200,
+	PULSE: 1800,
+	PARTICLE: 2400,
+	TACHYON: 3600,
+}
 const MISSILE_ORDER: Array[StringName] = [JAVELIN, ERASER, STALKER]
 
 const POWER_REGEN: float = 16.0
@@ -191,6 +197,10 @@ static func shield_color(shield_type: StringName) -> Color:
 static func weapon_display(weapon_id: StringName) -> String:
 	var spec: Dictionary = WEAPONS.get(weapon_id, {})
 	return "%s %s" % [String(spec.get("display_name", "未知炮")), String(spec.get("code", "?"))]
+
+
+static func weapon_price(weapon_id: StringName) -> int:
+	return int(WEAPON_PRICES.get(weapon_id, 0))
 
 
 static func missile_display(missile_id: StringName) -> String:

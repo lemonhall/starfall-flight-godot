@@ -86,6 +86,8 @@ var pickups_collected: int = 0
 var cargo: Dictionary = {}
 var ship_id: String = "kestrel"
 var upgrades: Dictionary = {}
+var weapon_loadout: Array[Dictionary] = []
+var weapon_inventory: Dictionary = {}
 var reputation: Dictionary = {}
 var active_mission: Dictionary = {}
 var last_mission_result: Dictionary = {}
@@ -485,6 +487,8 @@ func start_new_career(_from_title: bool = false) -> void:
 	cargo = {}
 	ship_id = "kestrel"
 	upgrades = {}
+	weapon_loadout = CareerCatalog.default_loadout(ship_id)
+	weapon_inventory = {}
 	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
 	job_serial = 0
 	missions_completed = 0
@@ -1795,6 +1799,7 @@ func base_buy_ship(new_ship_id: String) -> bool:
 		credits -= net_cost
 	else:
 		credits += -net_cost
+	_resize_loadout_for_ship(new_ship_id)
 	ship_id = new_ship_id
 	_apply_career_fit(true)
 	player.repair()
@@ -1817,7 +1822,85 @@ func base_bribe() -> bool:
 
 
 func _apply_career_fit(refill: bool = true) -> void:
-	player.apply_fit(CareerCatalog.compute_fit(ship_id, upgrades), refill)
+	var fit: Dictionary = CareerCatalog.compute_fit(ship_id, upgrades)
+	fit["hardpoints"] = weapon_loadout.duplicate(true)
+	player.apply_fit(fit, refill)
+
+
+func _resize_loadout_for_ship(new_ship_id: String) -> void:
+	var target_count: int = CareerCatalog.hardpoint_count(new_ship_id)
+	var old_loadout: Array[Dictionary] = weapon_loadout.duplicate(true)
+	weapon_loadout = []
+	for index: int in target_count:
+		if index < old_loadout.size():
+			weapon_loadout.append(old_loadout[index].duplicate(true))
+		else:
+			weapon_loadout.append({"weapon": "", "group": index % 4})
+	for index: int in range(target_count, old_loadout.size()):
+		var weapon_id: String = String(old_loadout[index].get("weapon", ""))
+		if not weapon_id.is_empty():
+			weapon_inventory[weapon_id] = int(weapon_inventory.get(weapon_id, 0)) + 1
+
+
+func base_buy_weapon(weapon_id: String) -> bool:
+	if state != "docked" or not CombatCatalog.WEAPONS.has(StringName(weapon_id)):
+		return false
+	var price: int = CombatCatalog.weapon_price(StringName(weapon_id))
+	if price <= 0 or credits < price:
+		return false
+	credits -= price
+	var key: String = String(StringName(weapon_id))
+	weapon_inventory[key] = int(weapon_inventory.get(key, 0)) + 1
+	save_career()
+	return true
+
+
+func base_install_weapon(hardpoint_index: int, weapon_id: String, group: int = -1) -> bool:
+	if state != "docked" or hardpoint_index < 0 or hardpoint_index >= weapon_loadout.size():
+		return false
+	var key: String = String(StringName(weapon_id))
+	if not CombatCatalog.WEAPONS.has(StringName(key)) or int(weapon_inventory.get(key, 0)) <= 0:
+		return false
+	var slot: Dictionary = weapon_loadout[hardpoint_index]
+	var old_weapon: String = String(slot.get("weapon", ""))
+	if not old_weapon.is_empty():
+		weapon_inventory[old_weapon] = int(weapon_inventory.get(old_weapon, 0)) + 1
+	var target_group: int = clampi(int(slot.get("group", 0)) if group < 0 else group, 0, 3)
+	weapon_inventory[key] = int(weapon_inventory[key]) - 1
+	if int(weapon_inventory[key]) <= 0:
+		weapon_inventory.erase(key)
+	weapon_loadout[hardpoint_index] = {"weapon": key, "group": target_group}
+	_apply_career_fit(false)
+	save_career()
+	return true
+
+
+func base_remove_weapon(hardpoint_index: int) -> bool:
+	if state != "docked" or hardpoint_index < 0 or hardpoint_index >= weapon_loadout.size():
+		return false
+	var slot: Dictionary = weapon_loadout[hardpoint_index]
+	var old_weapon: String = String(slot.get("weapon", ""))
+	if old_weapon.is_empty():
+		return false
+	weapon_inventory[old_weapon] = int(weapon_inventory.get(old_weapon, 0)) + 1
+	slot["weapon"] = ""
+	weapon_loadout[hardpoint_index] = slot
+	_apply_career_fit(false)
+	save_career()
+	return true
+
+
+func base_cycle_hardpoint_group(hardpoint_index: int) -> bool:
+	if state != "docked" or hardpoint_index < 0 or hardpoint_index >= weapon_loadout.size():
+		return false
+	var slot: Dictionary = weapon_loadout[hardpoint_index]
+	if String(slot.get("weapon", "")).is_empty():
+		return false
+	slot["group"] = (int(slot.get("group", 0)) + 1) % 4
+	weapon_loadout[hardpoint_index] = slot
+	_apply_career_fit(false)
+	save_career()
+	return true
 
 
 func has_save() -> bool:
@@ -1831,11 +1914,13 @@ func save_career() -> bool:
 	for id: StringName in CombatCatalog.MISSILE_ORDER:
 		stock[String(id)] = int(missile_stock.get(id, 0))
 	var payload: Dictionary = {
-		"version": 1,
+		"version": 3,
 		"credits": credits,
 		"cargo": cargo.duplicate(),
 		"ship_id": ship_id,
 		"upgrades": upgrades.duplicate(),
+		"weapon_loadout": weapon_loadout.duplicate(true),
+		"weapon_inventory": weapon_inventory.duplicate(),
 		"shield_batteries": player.shield_batteries,
 		"nanobots": player.nanobots,
 		"countermeasures": countermeasures,
@@ -1880,6 +1965,38 @@ func _load_career() -> bool:
 	for upgrade_id: String in CareerCatalog.UPGRADE_ORDER:
 		if bool((data.get("upgrades", {}) as Dictionary).get(upgrade_id, false)):
 			upgrades[upgrade_id] = true
+	weapon_inventory = {}
+	var saved_inventory: Variant = data.get("weapon_inventory", {})
+	if saved_inventory is Dictionary:
+		for raw_weapon_id: Variant in (saved_inventory as Dictionary).keys():
+			var inv_weapon: String = String(raw_weapon_id)
+			if not CombatCatalog.WEAPONS.has(StringName(inv_weapon)):
+				continue
+			var inv_count: int = clampi(int((saved_inventory as Dictionary)[raw_weapon_id]), 0, 99)
+			if inv_count > 0:
+				weapon_inventory[inv_weapon] = inv_count
+	weapon_loadout = []
+	var saved_loadout: Variant = data.get("weapon_loadout", [])
+	if saved_loadout is Array and not (saved_loadout as Array).is_empty():
+		var target_slots: int = CareerCatalog.hardpoint_count(ship_id)
+		for index: int in target_slots:
+			var entry: Variant = (saved_loadout as Array)[index] if index < (saved_loadout as Array).size() else {}
+			var loaded_weapon: String = ""
+			var loaded_group: int = index % 4
+			if entry is Dictionary:
+				var candidate_weapon: String = String((entry as Dictionary).get("weapon", ""))
+				if CombatCatalog.WEAPONS.has(StringName(candidate_weapon)):
+					loaded_weapon = candidate_weapon
+				loaded_group = clampi(int((entry as Dictionary).get("group", index % 4)), 0, 3)
+			weapon_loadout.append({"weapon": loaded_weapon, "group": loaded_group})
+		for index: int in range(target_slots, (saved_loadout as Array).size()):
+			var extra_entry: Variant = (saved_loadout as Array)[index]
+			if extra_entry is Dictionary:
+				var extra_weapon: String = String((extra_entry as Dictionary).get("weapon", ""))
+				if CombatCatalog.WEAPONS.has(StringName(extra_weapon)):
+					weapon_inventory[extra_weapon] = int(weapon_inventory.get(extra_weapon, 0)) + 1
+	else:
+		weapon_loadout = CareerCatalog.default_loadout(ship_id)
 	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
 	for faction: String in CareerCatalog.FACTION_ORDER:
 		reputation[faction] = clampf(float((data.get("reputation", {}) as Dictionary).get(faction, reputation[faction])), -1.0, 1.0)
@@ -2160,10 +2277,15 @@ func _fire_primary() -> void:
 		_primary_cooldown = 0.2
 		_add_notice("巡航中武器离线  //  按 X 解除巡航后再开火", COLOR_AMBER, 1.6)
 		return
+	var armed: Array[Dictionary] = player.armed_hardpoints()
+	if armed.is_empty():
+		_primary_cooldown = 0.2
+		_add_notice("炮组 [%d] 未安装武器  //  在装备商硬点面板安装" % (player.selected_group + 1), COLOR_AMBER, 2.0)
+		return
 	var weapon_spec: Dictionary = player.active_weapon()
-	var cost_per_gun: float = float(weapon_spec["power"])
-	var muzzles: Array[Vector3] = player.muzzle_positions()
-	var volley_cost: float = cost_per_gun * float(muzzles.size())
+	var volley_cost: float = 0.0
+	for row: Dictionary in armed:
+		volley_cost += float(CombatCatalog.WEAPONS[row["weapon"]]["power"])
 	if player.weapon_energy < volley_cost:
 		if _energy_notice_cooldown <= 0.0:
 			_energy_notice_cooldown = 1.2
@@ -2173,24 +2295,28 @@ func _fire_primary() -> void:
 	_primary_cooldown = 1.0 / maxf(float(weapon_spec["refire"]), 0.01)
 	# Manual aiming: the cursor itself is the point the guns converge on.
 	# There is deliberately no auto-lead/auto-convergence on the selected target.
-	var aim_point: Vector3 = _gun_aim_point(effective_mouse_position(), weapon_spec)
-	var speed: float = float(weapon_spec["speed"])
-	var bolt_life: float = float(weapon_spec["range"]) / speed
+	var mouse_pos: Vector2 = effective_mouse_position()
 	var tint: Color = weapon_spec["color"]
-	var bolt_material: StandardMaterial3D = _player_weapon_materials.get(player.selected_weapon, _player_bolt_material)
-	for i: int in muzzles.size():
-		if not player.consume_weapon_energy(cost_per_gun):
+	for row: Dictionary in armed:
+		var gun_weapon: StringName = row["weapon"]
+		var gun_spec: Dictionary = CombatCatalog.WEAPONS[gun_weapon]
+		if not player.consume_weapon_energy(float(gun_spec["power"])):
 			break
-		var origin: Vector3 = muzzles[i]
+		var origin: Vector3 = row["muzzle"]
+		var aim_point: Vector3 = _gun_aim_point(mouse_pos, gun_spec)
+		var speed: float = float(gun_spec["speed"])
+		var bolt_life: float = float(gun_spec["range"]) / speed
 		var direction: Vector3 = (aim_point - origin).normalized()
+		var bolt_material: StandardMaterial3D = _player_weapon_materials.get(gun_weapon, _player_bolt_material)
 		_spawn_laser_bolt(
 			true, origin, direction, speed,
-			float(weapon_spec["hull_damage"]), float(weapon_spec["shield_damage"]),
-			player.selected_weapon, bolt_life, bolt_material
+			float(gun_spec["hull_damage"]), float(gun_spec["shield_damage"]),
+			gun_weapon, bolt_life, bolt_material
 		)
 		shots_fired += 1
 	_primary_barrel = (_primary_barrel + 1) % 2
-	_spawn_flash(muzzles[_primary_barrel], Color(tint, 0.82), 0.18, 1.15, 0.075)
+	var flash_position: Vector3 = armed[_primary_barrel % armed.size()]["muzzle"]
+	_spawn_flash(flash_position, Color(tint, 0.82), 0.18, 1.15, 0.075)
 	if audio != null:
 		audio.play("laser", 0.96 + float(_primary_barrel) * 0.07 + _rng.randf_range(-0.015, 0.015), -3.0)
 
@@ -3129,6 +3255,18 @@ func _run_capture() -> void:
 			player.flight.throttle = 0.0
 			camera_rig.snap()
 			await _wait_physics_frames(18)
+		"outfitting":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			credits = 20000
+			base_buy_weapon("tachyon")
+			base_buy_weapon("particle")
+			base_menu._set_tab("equipment")
+			await _wait_process_frames(10)
+			base_menu._scroll.scroll_vertical = 100000
+			await _wait_process_frames(14)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

@@ -33,6 +33,8 @@ var alive: bool = true
 var controls_enabled: bool = false
 var collision_radius: float = COLLISION_RADIUS
 var selected_weapon: StringName = CombatCatalog.PHOTON
+var selected_group: int = 0
+var hardpoints: Array[Dictionary] = []
 var shield_type: StringName = CombatCatalog.GRAVITON
 var shield_online: bool = true
 var shield_reboot_remaining: float = 0.0
@@ -74,6 +76,11 @@ var _override_throttle: float = 0.0
 var _override_wheel: float = 0.0
 var _override_strafe: float = 0.0
 var _override_boost: bool = false
+
+
+func _init() -> void:
+	if hardpoints.is_empty():
+		set_hardpoints(CareerCatalog.default_loadout("kestrel"))
 
 
 func _ready() -> void:
@@ -309,6 +316,7 @@ func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.0) -> v
 	boost = MAX_BOOST
 	weapon_energy = max_weapon_energy
 	selected_weapon = CombatCatalog.PHOTON
+	selected_group = 0
 	shield_type = CombatCatalog.GRAVITON
 	shield_online = true
 	shield_reboot_remaining = 0.0
@@ -349,25 +357,85 @@ func consume_weapon_energy(cost: float) -> bool:
 	return true
 
 
+func set_hardpoints(loadout: Array) -> void:
+	hardpoints.clear()
+	for entry: Variant in loadout:
+		if not entry is Dictionary:
+			continue
+		var raw_weapon: Variant = (entry as Dictionary).get("weapon", "")
+		var weapon_id: String = String(raw_weapon)
+		if not CombatCatalog.WEAPONS.has(StringName(weapon_id)):
+			weapon_id = ""
+		hardpoints.append({
+			"weapon": weapon_id,
+			"group": clampi(int((entry as Dictionary).get("group", 0)), 0, 3),
+		})
+	if hardpoints.is_empty():
+		hardpoints = CareerCatalog.default_loadout(_visual_ship_id)
+	selected_group = clampi(selected_group, 0, 3)
+	selected_weapon = group_weapon(selected_group)
+
+
+func group_weapon(group: int) -> StringName:
+	for hardpoint: Dictionary in hardpoints:
+		if int(hardpoint.get("group", -1)) == group and not String(hardpoint.get("weapon", "")).is_empty():
+			return StringName(String(hardpoint.get("weapon", "")))
+	if hardpoints.is_empty():
+		return CombatCatalog.WEAPON_ORDER[clampi(group, 0, CombatCatalog.WEAPON_ORDER.size() - 1)]
+	return CombatCatalog.PHOTON
+
+
+func _hardpoint_muzzle(hardpoint_index: int) -> Vector3:
+	if visual == null:
+		return global_position
+	var marker: Node = visual.get_node_or_null("HardpointMuzzle%d" % hardpoint_index)
+	if marker is Node3D:
+		return (marker as Node3D).global_position
+	if hardpoint_index == 0:
+		var left: Node = visual.get_node_or_null("MuzzleL")
+		if left is Node3D:
+			return (left as Node3D).global_position
+	elif hardpoint_index == 1:
+		var right: Node = visual.get_node_or_null("MuzzleR")
+		if right is Node3D:
+			return (right as Node3D).global_position
+	return global_position
+
+
+func armed_hardpoints() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for index: int in hardpoints.size():
+		var hardpoint: Dictionary = hardpoints[index]
+		var weapon_id: StringName = StringName(String(hardpoint.get("weapon", "")))
+		if int(hardpoint.get("group", -1)) != selected_group or not CombatCatalog.WEAPONS.has(weapon_id):
+			continue
+		result.append({"index": index, "weapon": weapon_id, "muzzle": _hardpoint_muzzle(index)})
+	return result
+
+
 func active_weapon() -> Dictionary:
-	return CombatCatalog.WEAPONS[selected_weapon]
+	return CombatCatalog.WEAPONS[group_weapon(selected_group)]
 
 
 func select_weapon(slot_or_id: Variant) -> bool:
-	var next_id: StringName = selected_weapon
 	if slot_or_id is int:
 		var index: int = int(slot_or_id)
-		if index < 0 or index >= CombatCatalog.WEAPON_ORDER.size():
+		if index < 0 or index >= 4:
 			return false
-		next_id = CombatCatalog.WEAPON_ORDER[index]
-	elif slot_or_id is StringName or slot_or_id is String:
-		next_id = StringName(slot_or_id)
-		if not CombatCatalog.WEAPONS.has(next_id):
+		selected_group = index
+		selected_weapon = group_weapon(selected_group)
+		return true
+	if slot_or_id is StringName or slot_or_id is String:
+		var wanted: StringName = StringName(String(slot_or_id))
+		if not CombatCatalog.WEAPONS.has(wanted):
 			return false
-	else:
+		for hardpoint: Dictionary in hardpoints:
+			if String(hardpoint.get("weapon", "")) == String(wanted):
+				selected_group = clampi(int(hardpoint.get("group", 0)), 0, 3)
+				selected_weapon = group_weapon(selected_group)
+				return true
 		return false
-	selected_weapon = next_id
-	return true
+	return false
 
 
 func use_shield_battery() -> bool:
@@ -479,6 +547,10 @@ func apply_fit(fit: Dictionary, refill: bool = true) -> void:
 	var desired_ship: String = String(fit.get("ship_id", _visual_ship_id))
 	if desired_ship != _visual_ship_id and visual != null:
 		_rebuild_visual(desired_ship)
+	if fit.has("hardpoints"):
+		set_hardpoints(fit.get("hardpoints", []) as Array)
+	elif hardpoints.is_empty():
+		set_hardpoints(CareerCatalog.default_loadout(desired_ship))
 	if refill:
 		repair()
 
@@ -522,6 +594,7 @@ func prepare_sortie(spawn_transform: Transform3D) -> void:
 	_clock = 0.0
 	_smoothed_strafe = 0.0
 	selected_weapon = CombatCatalog.PHOTON
+	selected_group = 0
 	flight.reset(0.0)
 	flight.yaw = 0.0
 	flight.roll = 0.0
@@ -545,7 +618,7 @@ func get_forward_speed() -> float:
 
 func muzzle_positions() -> Array[Vector3]:
 	var result: Array[Vector3] = []
-	for side: String in ["L", "R"]:
-		var muzzle: Node3D = visual.get_node("Muzzle" + side)
-		result.append(muzzle.global_position)
+	for row: Dictionary in armed_hardpoints():
+		var muzzle_point: Vector3 = row["muzzle"]
+		result.append(muzzle_point)
 	return result

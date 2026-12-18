@@ -281,12 +281,16 @@ func _draw_credits(w: float) -> void:
 	draw_line(Vector2(left, 108.0), Vector2(right, 108.0), Color(PANEL_LINE, 0.85), 1.0)
 	var player: PlayerShip = game.player
 	var weapon_spec: Dictionary = player.active_weapon()
-	var weapon_color: Color = weapon_spec["ui_color"]
-	var weapon_slot: int = CombatCatalog.WEAPON_ORDER.find(player.selected_weapon) + 1
-	_text(Vector2(left, 130.0), "主炮 [%d] %s" % [weapon_slot, CombatCatalog.weapon_display(player.selected_weapon)], 15, weapon_color, font_bold, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
-	_text(Vector2(left, 149.0), "船体 %.1f  ·  护盾 %.1f  ·  耗电 %.1f/发" % [
-		float(weapon_spec["hull_damage"]), float(weapon_spec["shield_damage"]), float(weapon_spec["power"]),
-	], 12, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	var armed_count: int = player.armed_hardpoints().size()
+	var weapon_color: Color = weapon_spec["ui_color"] if armed_count > 0 else Color(MUTED)
+	var weapon_title: String = "主炮 [%d] %s ×%d" % [player.selected_group + 1, CombatCatalog.weapon_display(player.selected_weapon), armed_count] if armed_count > 0 else "主炮 [%d] 空槽" % (player.selected_group + 1)
+	_text(Vector2(left, 130.0), weapon_title, 15, weapon_color, font_bold, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	if armed_count > 0:
+		_text(Vector2(left, 149.0), "船体 %.1f  ·  护盾 %.1f  ·  耗电 %.1f/发" % [
+			float(weapon_spec["hull_damage"]), float(weapon_spec["shield_damage"]), float(weapon_spec["power"]),
+		], 12, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
+	else:
+		_text(Vector2(left, 149.0), "按 1–4 切组  ·  装备商可购买/安装/换组/卸下", 12, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 	var missile_spec: Dictionary = CombatCatalog.MISSILES[game.selected_missile]
 	var missile_slot: int = CombatCatalog.MISSILE_ORDER.find(game.selected_missile) + 5
 	_text(Vector2(left, 172.0), "副武器 [%d] %s  ×%d" % [

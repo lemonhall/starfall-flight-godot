@@ -33,6 +33,11 @@ const SHIP_ORDER: Array[String] = [
 	"courier", "raptor", "prospector", "tempest", "hermes", "packhorse",
 	"caravan", "lancer", "hauler", "nova", "aegis", "leviathan", "specter", "eidolon",
 ]
+const SHIP_HARDPOINTS: Dictionary = {
+	"kestrel": 8, "swift": 6, "talon": 8, "peregrine": 10, "mule": 4, "warden": 10, "clydesdale": 6,
+	"courier": 6, "raptor": 8, "prospector": 4, "tempest": 10, "hermes": 8, "packhorse": 6,
+	"caravan": 10, "lancer": 10, "hauler": 8, "nova": 10, "aegis": 12, "leviathan": 12, "specter": 12, "eidolon": 12,
+}
 const SHIPS: Dictionary = {
 	"kestrel": {
 		"name": "KESTREL-IX", "role": "护航截击机", "class": "轻型战机",
@@ -431,6 +436,24 @@ static func ship(ship_id: String) -> Dictionary:
 
 static func ship_name(ship_id: String) -> String:
 	return String(ship(ship_id).get("name", "KESTREL-IX"))
+
+
+static func hardpoint_count(ship_id: String) -> int:
+	return int(SHIP_HARDPOINTS.get(ship_id, 8))
+
+
+static func default_loadout(ship_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var count: int = hardpoint_count(ship_id)
+	for index: int in count:
+		if index < 8:
+			result.append({
+				"weapon": String(CombatCatalog.WEAPON_ORDER[index / 2]),
+				"group": index / 2,
+			})
+		else:
+			result.append({"weapon": "", "group": index % 4})
+	return result
 
 
 static func market_price(station_id: String, item_id: String) -> Array:

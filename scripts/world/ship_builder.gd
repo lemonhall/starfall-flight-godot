@@ -117,6 +117,25 @@ static func build_player_ship(ship_id: String = "kestrel") -> Node3D:
 		muzzle.position = Vector3(4.42 * side, -0.035, -1.99)
 		root.add_child(muzzle)
 
+	# Named hardpoint muzzles (max 12 slots). Slots 0/1 match the original twin wing-root guns.
+	var hardpoint_positions: Array[Vector3] = [
+		Vector3(-4.42, -0.035, -1.99), Vector3(4.42, -0.035, -1.99),
+		Vector3(-2.85, 0.15, -2.35), Vector3(2.85, 0.15, -2.35),
+		Vector3(-5.15, 0.02, -0.95), Vector3(5.15, 0.02, -0.95),
+		Vector3(-1.70, 0.38, -2.15), Vector3(1.70, 0.38, -2.15),
+		Vector3(-5.90, 0.05, 0.80), Vector3(5.90, 0.05, 0.80),
+		Vector3(-3.60, 0.10, -1.70), Vector3(3.60, 0.10, -1.70),
+	]
+	for hardpoint_index: int in hardpoint_positions.size():
+		var hardpoint_position: Vector3 = hardpoint_positions[hardpoint_index]
+		var hardpoint_muzzle := Marker3D.new()
+		hardpoint_muzzle.name = "HardpointMuzzle%d" % hardpoint_index
+		hardpoint_muzzle.position = hardpoint_position
+		root.add_child(hardpoint_muzzle)
+		if hardpoint_index >= 2:
+			MeshKit.part(root, "HardpointPod%02d" % hardpoint_index, MeshKit.cylinder(0.115, 0.075, 1.35, 8), gunmetal, hardpoint_position + Vector3(0.0, 0.0, 0.86), Vector3(90, 0, 0))
+			MeshKit.part(root, "HardpointRing%02d" % hardpoint_index, MeshKit.torus(0.075, 0.11, 8, 5), accent, hardpoint_position + Vector3(0.0, 0.0, 1.06), Vector3(90, 0, 0))
+
 	var engine_light := OmniLight3D.new()
 	engine_light.name = "EngineLight"
 	engine_light.position = Vector3(0, 0.1, 5.4)

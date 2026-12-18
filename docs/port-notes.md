@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.4.0 当前结果：单元 + 场景 **1194 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.5.0 当前结果：单元 + 场景 **1249 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -180,3 +180,15 @@
 - 经济事件：`advance_world(ticks)`→每tick advance_markets(1)，每4ticks `_apply_market_event`: seed=ticks*37+11 → base=STATION_ORDER[seed%32], item=market_items(base)[(seed/3)%count]；shortage stock−9/surplus stock+12 clamp72；last_market_event文本（周期#/基地/商品/库存）；门跳/任务完成从advance_markets改调advance_world(1)；直接advance_markets旧单测保持。save/load last_market_event；_reset_market_state清空。BaseMenu bar在市场headline后紫字银河快讯。测试advance_world4→ticks4/快讯#4/1–3 stock偏离24，保存→reset→load ticks/news/stock map一致。
 - 验证：纯+`_test_living_universe`→1194断言0失败；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；截图新增inspection+18旧图重拍=19张1440×900全屏（base含#4快讯/主线/6任务；inspection查获后credits850）；本地exe exe size见living-universe-design验收（冒烟--capture-mode=base）；exe不上传/no release，只推main+tag v2.4.0。
 - 下一轮P1：武器硬点/逐炮购买安装/炮塔视角/独立船模；再移动派系巡逻舰/通缉贿赂/商船运输/更多星域与终局。
+
+## 武器硬点与逐炮改装（v2.5.0）
+
+完整对照/数据/实现/验收见 [hardpoints-design.md](hardpoints-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- `CombatCatalog.WEAPON_PRICES`（PHOTON1200/PULSE1800/PARTICLE2400/TACHYON3600）+ weapon_price。`CareerCatalog.SHIP_HARDPOINTS`全21船4..12（Kestrel8/Swift6/Talon8/Peregrine10/Mule4/Warden10/Clydesdale6/Courier6/Raptor8/Prospector4/Tempest10/Hermes8/Packhorse6/Caravan10/Lancer10/Hauler8/Nova10/Aegis12/Leviathan12/Specter12/Eidolon12）；hardpoint_count；default_loadout(index<8按两门一组：photon/photon/pulse/pulse/particle/particle/tachyon/tachyon；index>=8空group=index%4)。
+- `ShipBuilder.build_player_ship`：保留原MuzzleL/R和CannonPod；加HardpointMuzzle0..11 Marker3D（0/1=±4.42,-.035,-1.99与旧一致；2/3±2.85,.15,-2.35；4/5±5.15,.02,-.95；6/7±1.70,.38,-2.15；8/9±5.90,.05,.80；10/11±3.60,.10,-1.70）；index>=2加硬点小炮管HardpointPod+HardpointRing外观。
+- `PlayerShip`：hardpoints Array[Dictionary]{weapon:String,group:0..3}、selected_group；_init默认Kestrel；set_hardpoints校验/复制/同步selected_weapon；group_weapon第一把有效或fallback PHOTON；_hardpoint_muzzle取HardpointMuzzle节点；armed_hardpoints当前组带有效武器行；muzzle_positions=armed的炮口；active_weapon=group_weapon；select_weapon(int)按组，默认组0/1/2/3对应旧光/脉冲/粒子/快子，select_weapon(String)找含该炮的组；reset_state/prepare_sortie重置group0；apply_fit(fit) set_hardpoints(fit.hardpoints)（无字段且空→默认）。
+- `Game`: weapon_loadout/ weapon_inventory；start_new_career默认Kestrel8/空库存；_apply_career_fit fit.hardpoints；_resize_loadout_for_ship保留前缀/多出空槽/少掉回库存；base_buy_weapon扣款+库存；base_install_weapon(index,id,group)库存>0，旧炮回库存、新炮扣1、同步player/save；base_remove_weapon清槽回库存；base_cycle_hardpoint_group group+1 mod4；全部docked限定；base_buy_ship在换ship_id前resize；save v3 weapon_loadout+weapon_inventory；load验证/截断/溢出回库存/缺字段default；_fire_primary逐硬点gun_spec/耗电/瞄速/弹道/材质/炮口，空组提示不耗能，混合组总耗电=各炮和；HUD主炮[组]型号×已装数、空槽提示。
+- `BaseMenu._render_equipment`武器商店4行（价格/库存/伤害/耗电/射速/射程）、目标火控组按钮1–4、硬点行（组/型号/数值/换组/卸下；空槽4个按库存启用的安装按钮）；回调 `_on_buy_weapon/_on_install_weapon/_on_remove_weapon/_on_cycle_hardpoint_group/_on_select_weapon_group`；capture mode `outfitting`。截图20张。
+- 验证：纯全21船硬点/默认/价格；runtime `_test_hardpoint_outfitting`覆盖买炮/扣款/未知拒绝/卸下/空槽拒绝/零库存拒绝/安装扣库存/换组4循环/UI按钮回调+状态/目标组选择/离港混装3炮实弹families [particle,photon,tachyon]/shots+3/耗能6.8/空组不发射不耗能/精确存读档/旧v1档默认/换Peregrine10保留8+2空/换Swift6挤2快子入库存。1249断言全过；bot仍136/115/84.6/37.5；本地exe冒烟见hardpoints-design（不上传exe/无release）。
+- 下一轮P1：独立炮塔旋转/自动跟踪、独立船模/专属炮位、10级武器梯度/卖回/导弹硬点；再移动派系巡逻舰/通缉贿赂/商船运输与星域扩量。

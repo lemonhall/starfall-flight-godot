@@ -18,6 +18,7 @@ var _scroll: ScrollContainer
 var _status: Label
 var _tab_buttons: Dictionary = {}
 var _current_tab: String = "bar"
+var _weapon_group: int = 0
 var _status_ttl: float = 0.0
 var _font_ui: Font
 var _font_bold: Font
@@ -525,6 +526,113 @@ func _render_equipment(_sid: String) -> void:
 		btn.pressed.connect(_on_upgrade.bind(upgrade_id))
 		row.add_child(btn)
 		_content.add_child(row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("武器商与硬点  //  WEAPONS & HARDPOINTS", 17, CYAN, true))
+	_content.add_child(_label("每艘船硬点上限不同（Kestrel 8 / Peregrine 10 / Aegis 12…）；按 1–4 选火控组，组内每门炮按自身型号耗电、伤害与射速开火。先买炮入库，再装到空槽或替换已装炮；卸下/换船时炮回到库存。", 12, MUTED, false, true))
+	for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
+		var weapon_key: String = String(weapon_id)
+		var weapon_spec: Dictionary = CombatCatalog.WEAPONS[weapon_id]
+		var weapon_row := _row()
+		var weapon_text := VBoxContainer.new()
+		weapon_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		weapon_text.add_child(_label("%s  ·  %s CR  ·  库存 %d" % [
+			CombatCatalog.weapon_display(weapon_id), _format_number(CombatCatalog.weapon_price(weapon_id)),
+			int((game.weapon_inventory as Dictionary).get(weapon_key, 0)),
+		], 15, WHITE, true))
+		weapon_text.add_child(_label("船体 %.0f / 护盾 %.0f · 耗电 %.1f · 射速 %.2f/s · 射程 %.0fm" % [
+			float(weapon_spec["hull_damage"]), float(weapon_spec["shield_damage"]), float(weapon_spec["power"]),
+			float(weapon_spec["refire"]), float(weapon_spec["range"]),
+		], 12, MUTED))
+		weapon_row.add_child(weapon_text)
+		var buy_button := _button("购买", false, 96.0, 34.0, 14)
+		buy_button.pressed.connect(_on_buy_weapon.bind(weapon_key))
+		weapon_row.add_child(buy_button)
+		_content.add_child(weapon_row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	var group_row := _row()
+	var group_label := _label("安装目标火控组  [%d]  ·  当前 %s" % [_weapon_group + 1, CombatCatalog.weapon_display(StringName(game.player.group_weapon(_weapon_group)))], 14, CYAN, true)
+	group_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group_row.add_child(group_label)
+	for group_index: int in 4:
+		var group_button := _button("组 %d" % (group_index + 1), _weapon_group == group_index, 68.0, 32.0, 14)
+		group_button.pressed.connect(_on_select_weapon_group.bind(group_index))
+		group_row.add_child(group_button)
+	_content.add_child(group_row)
+	for hardpoint_index: int in (game.weapon_loadout as Array).size():
+		var hardpoint: Dictionary = (game.weapon_loadout as Array)[hardpoint_index]
+		var installed_weapon: String = String(hardpoint.get("weapon", ""))
+		var hardpoint_row := _row()
+		var hardpoint_text := VBoxContainer.new()
+		hardpoint_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not installed_weapon.is_empty():
+			var installed_spec: Dictionary = CombatCatalog.WEAPONS[StringName(installed_weapon)]
+			hardpoint_text.add_child(_label("硬点 %02d  ·  组 %d  ·  %s" % [
+				hardpoint_index + 1, int(hardpoint.get("group", 0)) + 1, CombatCatalog.weapon_display(StringName(installed_weapon)),
+			], 15, WHITE, true))
+			hardpoint_text.add_child(_label("船体 %.0f / 护盾 %.0f · 耗电 %.1f · 射速 %.2f/s" % [
+				float(installed_spec["hull_damage"]), float(installed_spec["shield_damage"]), float(installed_spec["power"]), float(installed_spec["refire"]),
+			], 12, MUTED))
+			hardpoint_row.add_child(hardpoint_text)
+			var cycle_button := _button("换组", false, 74.0, 32.0, 13)
+			cycle_button.pressed.connect(_on_cycle_hardpoint_group.bind(hardpoint_index))
+			hardpoint_row.add_child(cycle_button)
+			var remove_button := _button("卸下", false, 74.0, 32.0, 13)
+			remove_button.pressed.connect(_on_remove_weapon.bind(hardpoint_index))
+			hardpoint_row.add_child(remove_button)
+		else:
+			hardpoint_text.add_child(_label("硬点 %02d  ·  空槽" % (hardpoint_index + 1), 15, AMBER, true))
+			hardpoint_text.add_child(_label("从库存安装到组 %d（先在上方购买；无库存的型号按钮禁用）" % (_weapon_group + 1), 12, MUTED))
+			hardpoint_row.add_child(hardpoint_text)
+			for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
+				var weapon_key: String = String(weapon_id)
+				var owned_count: int = int((game.weapon_inventory as Dictionary).get(weapon_key, 0))
+				var install_button := _button(String(CombatCatalog.WEAPONS[weapon_id]["display_name"]).replace("炮", ""), false, 64.0, 32.0, 13)
+				install_button.disabled = owned_count <= 0
+				install_button.pressed.connect(_on_install_weapon.bind(hardpoint_index, weapon_key))
+				hardpoint_row.add_child(install_button)
+		_content.add_child(hardpoint_row)
+
+
+func _on_select_weapon_group(group_index: int) -> void:
+	_weapon_group = clampi(group_index, 0, 3)
+	refresh()
+
+
+func _on_buy_weapon(weapon_id: String) -> void:
+	if bool(game.call("base_buy_weapon", weapon_id)):
+		_say("已购入 %s；库存 %d。" % [
+			CombatCatalog.weapon_display(StringName(weapon_id)), int((game.weapon_inventory as Dictionary).get(weapon_id, 0)),
+		], GREEN)
+	else:
+		_say("购买失败：信用点不足、型号未知或不在基地。", AMBER)
+	refresh()
+
+
+func _on_install_weapon(hardpoint_index: int, weapon_id: String) -> void:
+	if bool(game.call("base_install_weapon", hardpoint_index, weapon_id, _weapon_group)):
+		_say("硬点 %02d 已安装 %s（火控组 %d）。" % [
+			hardpoint_index + 1, CombatCatalog.weapon_display(StringName(weapon_id)), _weapon_group + 1,
+		], GREEN)
+	else:
+		_say("安装失败：该硬点无效、库存没有这门炮或不在基地。", AMBER)
+	refresh()
+
+
+func _on_remove_weapon(hardpoint_index: int) -> void:
+	if bool(game.call("base_remove_weapon", hardpoint_index)):
+		_say("已卸下硬点 %02d 的武器，返回库存。" % (hardpoint_index + 1), GREEN)
+	else:
+		_say("卸下失败：硬点为空或不在基地。", AMBER)
+	refresh()
+
+
+func _on_cycle_hardpoint_group(hardpoint_index: int) -> void:
+	if bool(game.call("base_cycle_hardpoint_group", hardpoint_index)):
+		var slot: Dictionary = (game.weapon_loadout as Array)[hardpoint_index]
+		_say("硬点 %02d 已换到火控组 %d。" % [hardpoint_index + 1, int(slot.get("group", 0)) + 1], GREEN)
+	else:
+		_say("换组失败：硬点为空或不在基地。", AMBER)
+	refresh()
 
 
 func _supply_held(supply_id: String) -> int:

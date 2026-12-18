@@ -178,6 +178,22 @@ func _test_career_catalog() -> void:
 	_check(_near(float(fit_upgraded["power"]) - float(fit_base["power"]), 25.0) and _near(float(fit_upgraded["power_regen"]) - float(fit_base["power_regen"]), 2.0), "capacitor MkII adds 25 power and 2.0/s regen")
 	_check(_near(float(fit_upgraded["hull"]) - float(fit_base["hull"]), 30.0) and int(fit_upgraded["cargo"]) - int(fit_base["cargo"]) == 20, "armor adds 30 hull and cargo module adds 20 hold")
 	_check(String(CareerCatalog.UPGRADES["shield_mk3"]["requires"]) == "shield_mk2", "shield MkIII requires MkII")
+	for ship_id: String in CareerCatalog.SHIP_ORDER:
+		var hp_count: int = int(CareerCatalog.SHIP_HARDPOINTS.get(ship_id, -1))
+		var default_slots: Array[Dictionary] = CareerCatalog.default_loadout(ship_id)
+		var loadout_valid: bool = hp_count >= 4 and hp_count <= 12 and default_slots.size() == hp_count
+		for hp_index: int in default_slots.size():
+			var hp_entry: Dictionary = default_slots[hp_index]
+			loadout_valid = loadout_valid and int(hp_entry["group"]) >= 0 and int(hp_entry["group"]) <= 3
+			if hp_index < 8:
+				loadout_valid = loadout_valid and CombatCatalog.WEAPONS.has(StringName(String(hp_entry["weapon"])))
+			else:
+				loadout_valid = loadout_valid and String(hp_entry["weapon"]).is_empty()
+		_check(loadout_valid, "%s declares %d hardpoints and a valid default loadout" % [ship_id, hp_count])
+	_check(CareerCatalog.hardpoint_count("kestrel") == 8 and CareerCatalog.hardpoint_count("peregrine") == 10 and CareerCatalog.hardpoint_count("aegis") == 12, "hardpoint capacities vary by hull (Kestrel 8 / Peregrine 10 / Aegis 12)")
+	var kestrel_slots: Array[Dictionary] = CareerCatalog.default_loadout("kestrel")
+	_check(String(kestrel_slots[0]["weapon"]) == "photon" and int(kestrel_slots[0]["group"]) == 0 and String(kestrel_slots[1]["weapon"]) == "photon" and int(kestrel_slots[2]["group"]) == 1 and String(kestrel_slots[2]["weapon"]) == "pulse" and String(kestrel_slots[6]["weapon"]) == "tachyon" and int(kestrel_slots[6]["group"]) == 3, "Kestrel default preserves twin Photon/Pulse/Particle/Tachyon in groups 1–4")
+	_check(CombatCatalog.weapon_price(CombatCatalog.PHOTON) == 1200 and CombatCatalog.weapon_price(CombatCatalog.PULSE) == 1800 and CombatCatalog.weapon_price(CombatCatalog.PARTICLE) == 2400 and CombatCatalog.weapon_price(CombatCatalog.TACHYON) == 3600, "four gun models have distinct shop prices")
 	_check(CareerCatalog.SUPPLY_ORDER.size() == 6 and int(CareerCatalog.SUPPLIES["shield_battery"]["price"]) == 140 and int(CareerCatalog.SUPPLIES["javelin"]["max"]) == 6, "six supplies with prices and caps are defined")
 	for station_id: String in CareerCatalog.STATION_ORDER:
 		var offers: Array = CareerCatalog.make_offers(station_id, 0)
@@ -334,6 +350,7 @@ func _test_runtime() -> void:
 	await _test_new_job_shapes(game, player)
 	await _test_original_campaign(game, player)
 	await _test_living_universe(game, player)
+	await _test_hardpoint_outfitting(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1829,3 +1846,91 @@ func _test_living_universe(game: Node, player: PlayerShip) -> void:
 	game.save_enabled = false
 	if FileAccess.file_exists(temp_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+
+
+func _test_hardpoint_outfitting(game: Node, player: PlayerShip) -> void:
+	print("-- hardpoints and gun outfitting: shop, stock, groups, mixed volleys, save")
+	game.call("start_game", false)
+	await physics_frame
+	_check((game.get("weapon_loadout") as Array).size() == 8 and (game.get("weapon_inventory") as Dictionary).is_empty() and player.hardpoints.size() == 8, "new Kestrel starts with 8 installed hardpoints and empty gun inventory")
+	_check(player.selected_group == 0 and player.muzzle_positions().size() == 2 and player.armed_hardpoints().size() == 2, "group 1 has twin armed hardpoints and two live muzzle positions")
+	var base_menu: BaseMenu = game.get("base_menu")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "abandon intro to visit equipment dealer")
+	game.set("credits", 20000)
+	_check(bool(game.call("base_buy_weapon", "tachyon")) and int(game.get("credits")) == 16400 and int((game.get("weapon_inventory") as Dictionary).get("tachyon", 0)) == 1, "buying a Tachyon gun costs 3600 CR and adds one to the gun inventory")
+	_check(not bool(game.call("base_buy_weapon", "railgun")) and int(game.get("credits")) == 16400, "unknown gun model purchase is refused without charge")
+	base_menu._set_tab("equipment")
+	await process_frame
+	_check(base_menu._content.get_child_count() > 10, "equipment tab renders weapon shop and hardpoint rows")
+	base_menu._on_buy_weapon("particle")
+	_check(int((game.get("weapon_inventory") as Dictionary).get("particle", 0)) == 1 and int(game.get("credits")) == 14000 and base_menu._status.text.contains("已购入"), "equipment shop purchase button buys a Particle gun and reports stock")
+	_check(bool(game.call("base_remove_weapon", 1)) and String((game.get("weapon_loadout") as Array)[1]["weapon"]).is_empty() and int((game.get("weapon_inventory") as Dictionary).get("photon", 0)) == 1, "removing hardpoint 2 returns its Photon gun to inventory and leaves an empty slot")
+	_check(not bool(game.call("base_remove_weapon", 1)), "removing an already empty hardpoint is refused")
+	_check(bool(game.call("base_install_weapon", 1, "tachyon", 0)) and String((game.get("weapon_loadout") as Array)[1]["weapon"]) == "tachyon" and int((game.get("weapon_loadout") as Array)[1]["group"]) == 0 and not (game.get("weapon_inventory") as Dictionary).has("tachyon") and String(player.hardpoints[1]["weapon"]) == "tachyon", "installing Tachyon into empty hardpoint 2 spends inventory and updates the live hardpoint in group 1")
+	_check(not bool(game.call("base_install_weapon", 2, "tachyon", 1)) and String((game.get("weapon_loadout") as Array)[2]["weapon"]) == "pulse", "installing a gun with zero inventory stock is refused without change")
+	for cycle_index: int in 4:
+		_check(bool(game.call("base_cycle_hardpoint_group", 2)), "cycle hardpoint 3 group (%d/4)" % (cycle_index + 1))
+	_check(int((game.get("weapon_loadout") as Array)[2]["group"]) == 1 and int(player.hardpoints[2]["group"]) == 1, "cycling a hardpoint through groups 2→3→4→1 updates loadout and live ship")
+	base_menu._on_remove_weapon(2)
+	_check(int((game.get("weapon_inventory") as Dictionary).get("pulse", 0)) == 1 and base_menu._status.text.contains("已卸下"), "equipment remove button returns Pulse gun to inventory with status message")
+	base_menu._on_install_weapon(2, "particle")
+	_check(String((game.get("weapon_loadout") as Array)[2]["weapon"]) == "particle" and int((game.get("weapon_loadout") as Array)[2]["group"]) == 0 and int((game.get("weapon_inventory") as Dictionary).get("pulse", 0)) == 1 and not (game.get("weapon_inventory") as Dictionary).has("particle"), "equipment install button places Particle in hardpoint 3 into selected group 1")
+	_check(base_menu._status.text.contains("火控组 1"), "install status reports the assigned fire-control group")
+	_check(bool(game.call("base_remove_weapon", 4)) and bool(game.call("base_remove_weapon", 5)) and String((game.get("weapon_loadout") as Array)[4]["weapon"]).is_empty() and String((game.get("weapon_loadout") as Array)[5]["weapon"]).is_empty(), "removing both default Particle guns leaves group 3 empty for selection test")
+	base_menu._on_select_weapon_group(1)
+	_check(base_menu._weapon_group == 1, "equipment target-group selector changes the active install group")
+	base_menu._on_select_weapon_group(0)
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and player.selected_group == 0 and player.armed_hardpoints().size() == 3, "leaving base with mixed group 1 arms Photon + Tachyon + Particle")
+	var bolt_count_before: int = (game.get("_friendly_bolts") as Array).size()
+	var shots_before: int = int(game.get("shots_fired"))
+	game.set("_primary_cooldown", 0.0)
+	player.weapon_energy = 100.0
+	game.call("_fire_primary")
+	var fired_families: Array = []
+	for bolt: Dictionary in (game.get("_friendly_bolts") as Array).slice(bolt_count_before):
+		fired_families.append(String(bolt["family"]))
+	fired_families.sort()
+	_check(fired_families == ["particle", "photon", "tachyon"] and int(game.get("shots_fired")) == shots_before + 3, "one trigger fires three bolts, each with its own hardpoint weapon family")
+	_check(_near(player.weapon_energy, 100.0 - (1.2 + 3.2 + 2.4), 0.01), "mixed volley spends the sum of each mounted gun's power (6.8)")
+	player.select_weapon(2)
+	player.weapon_energy = 88.0
+	game.set("_primary_cooldown", 0.0)
+	shots_before = int(game.get("shots_fired"))
+	game.call("_fire_primary")
+	_check(player.armed_hardpoints().is_empty() and int(game.get("shots_fired")) == shots_before and _near(player.weapon_energy, 88.0), "selecting an empty group fires no bolts and spends no energy")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+
+	# Exact save/load of hardpoints and inventory.
+	var temp_path: String = "user://starfall_test_hardpoints_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	var expected_loadout: Array = (game.get("weapon_loadout") as Array).duplicate(true)
+	var expected_inventory: Dictionary = (game.get("weapon_inventory") as Dictionary).duplicate(true)
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes hardpoint loadout and gun inventory")
+	game.set("weapon_loadout", CareerCatalog.default_loadout("kestrel"))
+	game.set("weapon_inventory", {"photon": 9})
+	_check(bool(game.call("_load_career")) and (game.get("weapon_loadout") as Array) == expected_loadout and (game.get("weapon_inventory") as Dictionary) == expected_inventory, "load restores exact hardpoint weapons, groups and inventory counts")
+	_check(player.hardpoints.size() == 8 and String(player.hardpoints[1]["weapon"]) == "tachyon" and int(player.hardpoints[1]["group"]) == 0, "load reapplies hardpoints to live ship")
+
+	# Old save without hardpoint fields gets a valid default fit.
+	var old_file: FileAccess = FileAccess.open(temp_path, FileAccess.WRITE)
+	old_file.store_string(JSON.stringify({"version": 1, "credits": 7777, "ship_id": "kestrel", "last_station_id": "kepler7"}))
+	old_file.close()
+	_check(bool(game.call("_load_career")) and int(game.get("credits")) == 7777 and (game.get("weapon_inventory") as Dictionary).is_empty() and (game.get("weapon_loadout") as Array) == CareerCatalog.default_loadout("kestrel") and player.hardpoints.size() == 8, "old v1 save without weapon fields loads default 8-gun Kestrel and empty inventory")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+
+	# Ship swap transfers weapons between hulls, putting overflow guns into inventory.
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.set("credits", 50000)
+	_check(bool(game.call("base_buy_ship", "peregrine")) and (game.get("weapon_loadout") as Array).size() == 10 and String((game.get("weapon_loadout") as Array)[8]["weapon"]).is_empty() and player.hardpoints.size() == 10, "switching to 10-hardpoint Peregrine keeps the 8 guns and adds two empty slots")
+	_check(bool(game.call("base_buy_ship", "swift")) and (game.get("weapon_loadout") as Array).size() == 6 and int((game.get("weapon_inventory") as Dictionary).get("tachyon", 0)) == 2 and player.hardpoints.size() == 6, "switching to 6-hardpoint Swift moves the two overflow Tachyon guns into inventory")
