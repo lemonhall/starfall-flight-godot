@@ -205,6 +205,11 @@ func _test_career_catalog() -> void:
 	var kestrel_slots: Array[Dictionary] = CareerCatalog.default_loadout("kestrel")
 	_check(String(kestrel_slots[0]["weapon"]) == "photon" and int(kestrel_slots[0]["group"]) == 0 and String(kestrel_slots[1]["weapon"]) == "photon" and int(kestrel_slots[2]["group"]) == 1 and String(kestrel_slots[2]["weapon"]) == "pulse" and String(kestrel_slots[6]["weapon"]) == "tachyon" and int(kestrel_slots[6]["group"]) == 3, "Kestrel default preserves twin Photon/Pulse/Particle/Tachyon in groups 1–4")
 	_check(CombatCatalog.weapon_price(CombatCatalog.PHOTON) == 1200 and CombatCatalog.weapon_price(CombatCatalog.PULSE) == 1800 and CombatCatalog.weapon_price(CombatCatalog.PARTICLE) == 2400 and CombatCatalog.weapon_price(CombatCatalog.TACHYON) == 3600, "four gun models have distinct shop prices")
+	var tier1_trial: Dictionary = CareerCatalog.endgame_mission(1)
+	var tier12_trial: Dictionary = CareerCatalog.endgame_mission(12)
+	_check(String(tier1_trial["type"]) == "endgame" and bool(tier1_trial["is_endgame"]) and int(tier1_trial["required"]) == 10 and int(tier1_trial["wave"]) == 1 and int(tier1_trial["wave_count"]) == 3 and String(tier1_trial["issuer_station"]) == "zenith_spire" and (tier1_trial["slots"] as Array).size() == 5, "endgame Echo Rift mission defines a three-wave 10-kill Zenith trial")
+	_check(CareerCatalog.endgame_reward(1) == 5000 and CareerCatalog.endgame_reward(2) == 6800 and CareerCatalog.endgame_reward(12) == 24800 and CareerCatalog.endgame_reward(99) == CareerCatalog.endgame_reward(12), "endgame reward scales 5000/6800...24800 by tier and clamps above T12")
+	_check(float(tier12_trial["rep_reward"]) > float(tier1_trial["rep_reward"]) and CareerCatalog.mission_target_text(tier1_trial).contains("三波共 10 架") and CareerCatalog.mission_type_label("endgame").contains("ECHO RIFT"), "endgame tier scales reputation and has dedicated objective/type labels")
 	_check(CareerCatalog.SUPPLY_ORDER.size() == 6 and int(CareerCatalog.SUPPLIES["shield_battery"]["price"]) == 140 and int(CareerCatalog.SUPPLIES["javelin"]["max"]) == 6, "six supplies with prices and caps are defined")
 	for station_id: String in CareerCatalog.STATION_ORDER:
 		var offers: Array = CareerCatalog.make_offers(station_id, 0)
@@ -364,6 +369,7 @@ func _test_runtime() -> void:
 	await _test_hardpoint_outfitting(game, player)
 	await _test_turret_combat(game, player)
 	await _test_frontier_expansion(game, player)
+	await _test_endgame_trial(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -2051,3 +2057,102 @@ func _test_frontier_expansion(game: Node, player: PlayerShip) -> void:
 	base_menu._set_tab("equipment")
 	await process_frame
 	_check(base_menu._content.get_child_count() > 10 and String((game.get("active_mission") as Dictionary).get("type", "")).is_empty(), "new base equipment tab renders supplies, upgrades, hardpoints and turret socket")
+
+
+func _test_endgame_trial(game: Node, player: PlayerShip) -> void:
+	print("-- endgame: Echo Rift unlock, three waves, tier scaling, replay reward and persistence")
+	game.call("start_game", false)
+	await physics_frame
+	var status: Dictionary = game.call("get_endgame_status")
+	_check(not bool(status.get("unlocked", true)) and (status.get("mission", {}) as Dictionary).is_empty() and int(game.get("endgame_best_tier")) == 0 and int(game.get("endgame_clears")) == 0, "new career has Echo Rift locked with best tier 0 / clears 0")
+	game.call("_enter_base", "zenith_spire")
+	await process_frame
+	_check(not bool((game.call("get_endgame_status") as Dictionary).get("available_here", true)) and not bool(game.call("endgame_adjust_tier", 1)), "Echo Rift is unavailable and tier cannot change before completing the campaign")
+	_check(bool(game.call("abandon_active_mission")), "clear intro at Zenith Spire for endgame access test")
+	game.set("campaign_stage", 6)
+	status = game.call("get_endgame_status")
+	_check(bool(status.get("unlocked", false)) and bool(status.get("available_here", false)) and int(status.get("tier", 0)) == 1 and int(status.get("max_tier", 0)) == 1 and int(status.get("reward", 0)) == 5000, "completed campaign unlocks Echo Rift T1 at Zenith Spire with 5000 CR reward")
+	var base_menu: BaseMenu = game.get("base_menu")
+	base_menu._set_tab("bar")
+	await process_frame
+	_check(base_menu._content.get_child_count() > 10, "bar renders the post-campaign Echo Rift block and tier controls")
+	_check(not bool(game.call("endgame_adjust_tier", 1)) and not bool(game.call("endgame_adjust_tier", -1)), "tier selector cannot leave the unlocked range 1..1 before any clear")
+	var job_before: int = int(game.get("job_serial"))
+	var credits_before: int = int(game.get("credits"))
+	var missions_before: int = int(game.get("missions_completed"))
+	base_menu._on_accept_endgame()
+	await physics_frame
+	_check(game.get("state") == "playing" and String((game.get("active_mission") as Dictionary).get("type", "")) == "endgame" and int((game.get("active_mission") as Dictionary).get("tier", 0)) == 1 and int((game.get("active_mission") as Dictionary).get("wave", 0)) == 1 and int((game.get("active_mission") as Dictionary).get("progress", -1)) == 0, "accepting Echo Rift launches an endgame mission at tier 1 wave 1")
+	_check(int(game.get("job_serial")) == job_before and bool((game.get("active_mission") as Dictionary).get("is_endgame", false)), "endgame accepts without rotating the normal job board")
+	_check(_active_raider_slots(game) == [0, 1] and _near((game.get("enemies")[0] as RaiderShip).max_hull, 180.0), "tier 1 wave 1 spawns two base-stat raiders")
+	_check(String(game.call("get_mission_objective_text")).contains("第1/3波") and int((game.call("get_mission_panel_data") as Dictionary).get("goal", 0)) == 10, "HUD objective reports wave 1/3 and a 10-kill total")
+	for slot_index: int in [0, 1]:
+		(game.get("enemies")[slot_index] as RaiderShip).take_damage(9999.0, player.global_position)
+	await physics_frame
+	_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == 2 and int((game.get("active_mission") as Dictionary).get("wave", 0)) == 1, "clearing wave 1 records two kills and waits before reinforcements")
+	_check(String(game.call("get_mission_objective_text")).contains("增援接近"), "objective shows the reinforcement delay after wave 1 clears")
+	var wave_guard: int = 0
+	while int((game.get("active_mission") as Dictionary).get("wave", 1)) < 2 and wave_guard < 130:
+		await physics_frame
+		wave_guard += 1
+	_check(int((game.get("active_mission") as Dictionary).get("wave", 0)) == 2 and _active_raider_slots(game) == [0, 1, 2] and int((game.get("active_mission") as Dictionary).get("progress", 0)) == 2, "after the delay wave 2 spawns three new raiders with progress preserved at 2")
+	for slot_index: int in [0, 1, 2]:
+		(game.get("enemies")[slot_index] as RaiderShip).take_damage(9999.0, player.global_position)
+	await physics_frame
+	wave_guard = 0
+	while int((game.get("active_mission") as Dictionary).get("wave", 1)) < 3 and wave_guard < 130:
+		await physics_frame
+		wave_guard += 1
+	_check(int((game.get("active_mission") as Dictionary).get("wave", 0)) == 3 and _active_raider_slots(game) == [0, 1, 2, 3, 4] and int((game.get("active_mission") as Dictionary).get("progress", 0)) == 5, "wave 3 spawns five raiders including the ace with progress preserved at 5")
+	for slot_index: int in [0, 1, 2, 3, 4]:
+		(game.get("enemies")[slot_index] as RaiderShip).take_damage(9999.0, player.global_position)
+	await physics_frame
+	await physics_frame
+	_check(int((game.get("active_mission") as Dictionary).get("progress", 0)) == 10 and String(game.call("get_mission_objective_text")).contains("返回 天顶塔城"), "ten kills over three waves complete the Echo Rift objective and instruct return to Zenith Spire")
+	_check(bool(game.call("is_mission_ready_at", "zenith_spire")) and not bool(game.call("is_mission_ready_at", "kepler7")), "Echo Rift can settle only at Zenith Spire")
+	var spire: RelayStation = game.call("get_station_by_id", "zenith_spire")
+	player.global_position = spire.global_position + Vector3(0, 0, 30)
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	_check(bool(game.call("request_dock")) and game.get("state") == "victory" and int(game.get("credits")) == credits_before + 5000 and int(game.get("missions_completed")) == missions_before + 1, "docking settles Echo Rift T1 for 5000 CR and one completion")
+	var completed: Dictionary = game.get("last_mission_result")
+	_check(bool(completed.get("endgame_clear", false)) and int(completed.get("endgame_cleared_tier", 0)) == 1 and bool(completed.get("endgame_first_clear", false)) and int(completed.get("endgame_next_tier", 0)) == 2, "result records Echo Rift clear, first-clear flag and next tier 2")
+	_check(int(game.get("endgame_best_tier")) == 1 and int(game.get("endgame_tier")) == 2 and int(game.get("endgame_clears")) == 1, "first clear sets best tier 1, selects tier 2 and increments clears")
+	game.call("continue_after_result")
+	await process_frame
+	status = game.call("get_endgame_status")
+	_check(game.get("state") == "docked" and String(game.get("docked_station_id")) == "zenith_spire" and bool(status.get("available_here", false)) and int(status.get("tier", 0)) == 2 and int(status.get("max_tier", 0)) == 2 and int(status.get("reward", 0)) == 6800, "returning to base exposes T2 as the current and only unlocked-next tier with 6800 CR reward")
+	base_menu = game.get("base_menu")
+	base_menu._set_tab("bar")
+	await process_frame
+	base_menu._on_endgame_tier(-1)
+	_check(int(game.get("endgame_tier")) == 1 and base_menu._status.text.contains("T1"), "bar tier down button selects T1 and reports it")
+	base_menu._on_endgame_tier(1)
+	base_menu._on_endgame_tier(1)
+	_check(int(game.get("endgame_tier")) == 2 and base_menu._status.text.contains("不能调整"), "tier up button selects T2 and stops at the unlocked boundary")
+
+	# Persist post-campaign endgame progress.
+	var temp_path: String = "user://starfall_test_endgame_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes endgame tier/best/clears")
+	game.set("endgame_tier", 1)
+	game.set("endgame_best_tier", 0)
+	game.set("endgame_clears", 0)
+	game.set("campaign_stage", 0)
+	_check(bool(game.call("_load_career")) and int(game.get("campaign_stage")) == 6 and int(game.get("endgame_tier")) == 2 and int(game.get("endgame_best_tier")) == 1 and int(game.get("endgame_clears")) == 1, "load restores campaign completion and endgame tier2/best1/clears1")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	game.call("_enter_base", "zenith_spire")
+	await process_frame
+	base_menu = game.get("base_menu")
+	base_menu._set_tab("bar")
+	await process_frame
+	base_menu._on_accept_endgame()
+	await physics_frame
+	_check(game.get("state") == "playing" and int((game.get("active_mission") as Dictionary).get("tier", 0)) == 2 and _active_raider_slots(game) == [0, 1], "UI starts the unlocked T2 Echo Rift")
+	_check(_near((game.get("enemies")[0] as RaiderShip).max_hull, 216.0, 0.01) and _near((game.get("enemies")[1] as RaiderShip).max_hull, 216.0, 0.01), "T2 scales active wave raiders' hull by +20% (180→216)")
+	_check(float((game.get("enemies")[0] as RaiderShip).bolt_damage) > 4.5 and not bool(game.call("endgame_adjust_tier", 1)), "T2 increases raider bolt damage and tier cannot be changed in flight")

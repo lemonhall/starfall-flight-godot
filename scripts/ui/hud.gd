@@ -352,6 +352,11 @@ func _fill_result(victory: bool) -> void:
 		var completed: Dictionary = game.get("last_mission_result")
 		if bool(completed.get("campaign_complete", false)):
 			_result_note.text = "主线《失重回声》三幕全部完成：失真的遥测、灰烬回执与远星门都已归档。船、升级、信用点与货舱保留；之后仍可自由接合同。"
+		if bool(completed.get("endgame_clear", false)):
+			_result_note.text = "终局行动「回声断层」T%d 已结算：累计通关 %d 次，最高 T%d；%s。奖励已入账，船、升级与信用点保留。" % [
+				int(completed.get("endgame_cleared_tier", 1)), int(game.get("endgame_clears")), int(game.get("endgame_best_tier")),
+				"新一档 T%d 已解锁，可在天顶塔城酒吧调整难度" % int(game.get("endgame_tier")) if bool(completed.get("endgame_first_clear", false)) else "可在天顶塔城酒吧重选档位再战",
+			]
 		_result_retry.text = "进入基地   [ R ]"
 	elif not bool((game.get("player") as PlayerShip).alive):
 		_result_kicker.text = "C A R E E R   //   T E L E M E T R Y   L O S T"

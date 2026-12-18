@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.7.0 当前结果：单元 + 场景 **1668 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.8.0 当前结果：单元 + 场景 **1698 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -211,3 +211,14 @@
 - `StarMap`页脚改动态`%02d SYSTEMS`→12；4新map_pos避让原节点（850x560画布/142x54按钮）；星图顶部统计动态12/48。tests纯galaxy count改12/48+新增新4域/16基地/市场/任务/门/路线断言；星图按钮8→12；新增`_test_frontier_expansion`（Kepler→abandon→plan zenith_spire路线≥6经abyss/frostveil→真实门跳≥5→到zenith/nav zenith_spire→停靠→docked/当前4基地/市场≥6货/6任务/装备页6合同→trade/bar/equipment三页渲染）。旧循环自动覆盖新域/基地 → 1668断言0失败。
 - 验收：bot仍victory3/3/2900CR/136/115/84.6%/37.5s；21张1440x900窗口模式重拍（starmap12节点/48基地/新边疆色/路线/详情正常）；本地exe冒烟`--capture-mode=starmap`（尺寸见frontier-expansion-design/现场日志）；exe不上传/无release，tag v2.7.0。
 - 未做：仍<原版40+/100+；新4域只复用现有商品/船/任务模板、无专属敌人/独立主线；终局仍Abyss，新增天顶无后日谈/终局玩法。下一轮v2.8首选后日谈/深空危机终局循环。
+
+## 终局行动「回声断层」（v2.8.0）
+
+完整对照/数值/验收见 [endgame-design.md](endgame-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- `CareerCatalog`: ENDGAME_MAX_TIER12；endgame_reward(T)=3200+1800*clamp(T,1,12)（5000..24800）；endgame_mission(T)生成type=endgame/is_endgame=true/issuer zenith_spire/OFA/slots[0..4]/target-1/required10/reward/rep=min(.24,.10+.01*T)/allow_gate false/time_limit0/wave1/wave_count3/wave_delay0/tier/difficulty/progress0；mission_target_text“三波共10架…档位T”、type_label“终局行动 / ECHO RIFT”。
+- RaiderShip: base_max_hull/base_max_shield/base_bolt_damage/base_max_speed/base_fire_interval在configure_raider记录；set_endgame_tier(tier)→hull×1+.20*(T-1)、shield×1+.12*(T-1)、bolt×1+.06*(T-1)、speed×1+.02*(T-1)、fire_interval×1-.025*(T-1)下限.8；回满hull/shield；tier0/1基础；每次_setup_mission_enemies reset后对启用endgame槽tier、其余0恢复。
+- Game: ENDGAME_WAVE_SLOTS[[0,1],[0,1,2],[0,1,2,3,4]]；endgame_tier1/best0/clears0；start_new_career重置；save/load三字段（tier clamp到1..min(12,best+1)）；get_endgame_status(unlocked=campaign_stage>=6/station zenith_spire/available_here/tier/max_tier/best/clears/reward/brief/mission)；endgame_adjust_tier(delta)docked限定/clamp/save；accept_mission is_endgame不轮换job_serial；_launch_active_mission wave=1/delay0；_endgame_wave_slots；_setup_mission_enemies endgame按当前波启用并设tier；_update_mission_runtime→_update_endgame_runtime：当前波存活0→delay1.5s→下一波setup/select/notice（W1→2→3）；progress==required10终点；get_mission_objective_text endgame显示档位/第N/3波/敌机数/总进度、延迟增援、返回；_complete_active_mission endgame：clears++/best=max/tier=cleared+1 clamp/result endgame_clear/cleared_tier/next_tier/first_clear；奖励/声望照常+advance_world(1)。
+- HUD胜利note终局结算；BaseMenu _render_bar campaign块后unlocked时显示金色终局块（通关次数/最高档/brief/当前档/最高可挑战/奖励/声望/降档升档边界禁用/开始终局行动），`_on_endgame_tier`/`_on_accept_endgame`；未解锁隐藏，别处/有active给提示；capture modes `endgame`(zenith_spire+stage6+best1+clears1+tier2 bar滚动190)与`endgame_wave`(接受T2后置wave3/progress5/setup→14物理帧)。
+- 验收：纯endgame mission/reward/rep/label；runtime `_test_endgame_trial`全流程（见README/文档）；1698断言0失败；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；截图23张（新增endgame/endgame_wave+21重拍1440x900窗口）；本地exe冒烟`--capture-mode=endgame_wave`；exe不上传/无release，tag v2.8.0。
+- 下一轮（8/12起）：独立船模/专属炮位外观或10级武器梯度/卖回/导弹硬点；再移动派系巡逻舰/通缉/商船护航与终局专属奖励；最后留总复盘。

@@ -1,6 +1,6 @@
 # STARFALL 战斗系统对齐设计（Freelancer 2003）
 
-状态：v1.1 战斗轮已实现并验收（实测见 §5）。v1.2–v2.4没有改战斗武器表或敌人AI交战规则；v2.5把玩家主炮发射改为逐硬点各型号取伤害/弹速/射程/耗电/材质+1–4混装；v2.6新增默认空置的独立炮塔位（自动锁敌/提前量/旋转/射程×1.1/共享主电容），默认Kestrel旧双光子/双脉冲/双粒子/双快子基线及敌人AI交战规则未变；v2.7只扩星域/基地数据，不改武器/敌人AI数学（新基地复用任务/市场profile）。v2.7全量断言1668项。本页 143项/5机/35.1s 是 v1.1 战斗轮的验收记录；硬点/炮塔见 [hardpoints-design.md](hardpoints-design.md)、[turrets-design.md](turrets-design.md)。适用范围：`scripts/core/combat_catalog.gd`、`scripts/game.gd`、`scripts/ship/player_ship.gd`、`scripts/ship/raider_ship.gd`、`scripts/ui/hud.gd`、`scripts/ui/hud_view.gd` 及对应测试。
+状态：v1.1 战斗轮已实现并验收（实测见 §5）。v1.2–v2.4没有改战斗武器表或敌人AI交战规则；v2.5把玩家主炮发射改为逐硬点各型号取伤害/弹速/射程/耗电/材质+1–4混装；v2.6新增默认空置的独立炮塔位（自动锁敌/提前量/旋转/射程×1.1/共享主电容），默认Kestrel旧双光子/双脉冲/双粒子/双快子基线及敌人AI交战规则未变；v2.7只扩星域/基地数据，不改武器/敌人AI数学（新基地复用任务/市场profile）；v2.8终局行动引入敌方T1–T12数值缩放（hull +20%/档、盾+12%/档、弹伤+6%/档、速度+2%/档、射击间隔−2.5%/档，T0/T1=旧基线），普通任务/新档仍用基础敌机数值。v2.8全量断言1698项。本页 143项/5机/35.1s 是 v1.1 战斗轮的验收记录；硬点/炮塔/终局见 [hardpoints-design.md](hardpoints-design.md)、[turrets-design.md](turrets-design.md)、[endgame-design.md](endgame-design.md)。适用范围：`scripts/core/combat_catalog.gd`、`scripts/game.gd`、`scripts/ship/player_ship.gd`、`scripts/ship/raider_ship.gd`、`scripts/ui/hud.gd`、`scripts/ui/hud_view.gd` 及对应测试。
 
 > v1.2.0 补给口径变更：**靠港不再自动补满**。船体维修/护盾电池/纳米机器人/反制/三类导弹改为装备商付费购买；新航程、换船、买升级才按新容量回满。下文 §2.5/§2.6/§4.4/§5 中“靠港补满”的条目是 v1.1 历史断言，现以 [career-design.md](career-design.md) 为准。
 

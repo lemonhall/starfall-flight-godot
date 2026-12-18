@@ -38,6 +38,7 @@ const CHECKPOINT_REP_PENALTY: float = 0.08
 const FREE_PATROL_INTERVAL: float = 40.0
 const MARKET_EVENT_INTERVAL: int = 4
 const TURRET_RANGE_SCALE: float = 1.1
+const ENDGAME_WAVE_SLOTS: Array = [[0, 1], [0, 1, 2], [0, 1, 2, 3, 4]]
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -97,6 +98,9 @@ var last_mission_result: Dictionary = {}
 var job_serial: int = 0
 var missions_completed: int = 0
 var campaign_stage: int = 0
+var endgame_tier: int = 1
+var endgame_best_tier: int = 0
+var endgame_clears: int = 0
 var last_station_id: String = "kepler7"
 var docked_station_id: String = ""
 var nav_station_id: String = "kepler7"
@@ -500,6 +504,9 @@ func start_new_career(_from_title: bool = false) -> void:
 	job_serial = 0
 	missions_completed = 0
 	campaign_stage = 0
+	endgame_tier = 1
+	endgame_best_tier = 0
+	endgame_clears = 0
 	last_station_id = "kepler7"
 	docked_station_id = ""
 	nav_station_id = "kepler7"
@@ -553,6 +560,10 @@ func _launch_active_mission() -> void:
 	active_mission["progress"] = 0
 	active_mission["mission_item_collected"] = false
 	active_mission["waypoint_index"] = 0
+	if mission_type == "endgame":
+		active_mission["wave"] = 1
+		active_mission["wave_delay"] = 0.0
+		active_mission["wave_count"] = 3
 	var time_limit: float = float(active_mission.get("time_limit", 0.0))
 	active_mission["deadline_remaining"] = time_limit if time_limit > 0.0 else 0.0
 	kills = 0
@@ -589,12 +600,20 @@ func _launch_free_flight() -> void:
 	_add_notice("自由航行  //  可在基地酒吧接取合同 · 两个基地可交易补给", COLOR_CYAN, 4.0)
 
 
+func _endgame_wave_slots(wave: int) -> Array:
+	return ENDGAME_WAVE_SLOTS[clampi(wave - 1, 0, ENDGAME_WAVE_SLOTS.size() - 1)]
+
+
 func _setup_mission_enemies() -> void:
 	var active_slots: Array = active_mission.get("slots", [0, 1, 2])
+	var is_endgame: bool = String(active_mission.get("type", "")) == "endgame"
+	if is_endgame:
+		active_slots = _endgame_wave_slots(int(active_mission.get("wave", 1)))
 	for index: int in enemies.size():
 		var raider: RaiderShip = enemies[index]
 		raider.reset_raider(SPAWN_POINTS[index], player, asteroid_field, index, SPAWN_PHASES[index])
 		var enabled: bool = active_slots.has(index)
+		raider.set_endgame_tier(int(active_mission.get("tier", 1)) if is_endgame and enabled else 0)
 		if not enabled:
 			raider.alive = false
 			raider.visible = false
@@ -1319,6 +1338,32 @@ func _tractor_loot() -> int:
 	return collected
 
 
+func get_endgame_status() -> Dictionary:
+	var unlocked: bool = campaign_stage >= CareerCatalog.CAMPAIGN_STAGE_COUNT
+	var max_allowed: int = mini(CareerCatalog.ENDGAME_MAX_TIER, maxi(1, endgame_best_tier + 1))
+	var selected_tier: int = clampi(endgame_tier, 1, max_allowed)
+	var mission: Dictionary = CareerCatalog.endgame_mission(selected_tier) if unlocked else {}
+	return {
+		"unlocked": unlocked, "station": "zenith_spire", "station_title": "天顶塔城",
+		"tier": selected_tier, "max_tier": max_allowed, "best_tier": endgame_best_tier, "clears": endgame_clears,
+		"mission": mission, "reward": CareerCatalog.endgame_reward(selected_tier),
+		"available_here": unlocked and state == "docked" and docked_station_id == "zenith_spire" and active_mission.is_empty(),
+		"title": "终局行动 · 回声断层", "brief": "远星门沉寂之后，天顶星域深处出现周期性的回声裂隙。跨过三波掠夺者断层，确认它究竟是残余信号，还是新的邀请。",
+	}
+
+
+func endgame_adjust_tier(delta: int) -> bool:
+	if state != "docked" or campaign_stage < CareerCatalog.CAMPAIGN_STAGE_COUNT:
+		return false
+	var max_allowed: int = mini(CareerCatalog.ENDGAME_MAX_TIER, maxi(1, endgame_best_tier + 1))
+	var next_tier: int = clampi(endgame_tier + delta, 1, max_allowed)
+	if next_tier == endgame_tier:
+		return false
+	endgame_tier = next_tier
+	save_career()
+	return true
+
+
 func get_campaign_status() -> Dictionary:
 	var total: int = CareerCatalog.CAMPAIGN_STAGE_COUNT
 	if campaign_stage >= total:
@@ -1378,7 +1423,7 @@ func accept_mission(offer: Dictionary) -> bool:
 	active_mission["time_limit"] = float(active_mission.get("time_limit", 0.0))
 	if (mission_type == "delivery" or mission_type == "escort") and not item_id.is_empty():
 		add_cargo(item_id, item_qty)
-	if not bool(active_mission.get("is_campaign", false)):
+	if not bool(active_mission.get("is_campaign", false)) and not bool(active_mission.get("is_endgame", false)):
 		job_serial += 1
 	if base_menu != null:
 		base_menu.close()
@@ -1447,6 +1492,20 @@ func get_mission_objective_text() -> String:
 					waypoint_index + 1, required, int(roundf(player.global_position.distance_to(waypoints[waypoint_index]))),
 				]
 		return "巡查完成 // 返回 %s 靠港交付" % station_name
+	if mission_type == "endgame":
+		if progress >= required:
+			return "回声断层已平息 // 返回 天顶塔城 靠港结算"
+		var endgame_wave: int = clampi(int(active_mission.get("wave", 1)), 1, ENDGAME_WAVE_SLOTS.size())
+		var remaining: int = 0
+		for slot_variant: Variant in _endgame_wave_slots(endgame_wave):
+			var slot_index: int = int(slot_variant)
+			if slot_index >= 0 and slot_index < enemies.size() and (enemies[slot_index] as RaiderShip).alive:
+				remaining += 1
+		if remaining == 0 and float(active_mission.get("wave_delay", 0.0)) > 0.0:
+			return "回声断层 T%d · 第%d/%d波清除 · 增援接近…" % [int(active_mission.get("tier", 1)), endgame_wave, int(active_mission.get("wave_count", 3))]
+		return "回声断层 T%d · 第%d/%d波 · 敌机 %d · 总进度 %d/%d" % [
+			int(active_mission.get("tier", 1)), endgame_wave, int(active_mission.get("wave_count", 3)), remaining, progress, required,
+		]
 	if progress < required:
 		if target_slot >= 0:
 			return "击毁指定目标  %d / %d" % [progress, required]
@@ -1501,12 +1560,52 @@ func _update_mission_runtime(delta: float) -> void:
 					_add_notice("已记录异常回波  //  下一航点 %d/%d" % [waypoint_index + 1, required], COLOR_CYAN, 2.6)
 					if audio != null:
 						audio.play("pickup", 1.1, -8.0)
+	if mission_type == "endgame":
+		_update_endgame_runtime(delta)
 	var time_limit: float = float(active_mission.get("time_limit", 0.0))
 	if time_limit > 0.0:
 		var remaining: float = maxf(0.0, float(active_mission.get("deadline_remaining", 0.0)) - delta)
 		active_mission["deadline_remaining"] = remaining
 		if remaining <= 0.0:
 			_fail_active_mission("时限已到 // 合同自动失效")
+
+
+func _update_endgame_runtime(delta: float) -> void:
+	if active_mission.is_empty():
+		return
+	var required: int = int(active_mission.get("required", 10))
+	if int(active_mission.get("progress", 0)) >= required:
+		return
+	var wave: int = int(active_mission.get("wave", 1))
+	if wave > ENDGAME_WAVE_SLOTS.size():
+		return
+	var alive_count: int = 0
+	for slot_variant: Variant in _endgame_wave_slots(wave):
+		var slot_index: int = int(slot_variant)
+		if slot_index >= 0 and slot_index < enemies.size() and (enemies[slot_index] as RaiderShip).alive:
+			alive_count += 1
+	if alive_count > 0:
+		return
+	var wave_delay: float = float(active_mission.get("wave_delay", 0.0))
+	if wave_delay <= 0.0:
+		active_mission["wave_delay"] = 1.5
+		_add_notice("第%d波清除  //  回声增援接近…" % wave, COLOR_CYAN, 2.0)
+		if audio != null:
+			audio.play("pickup", 0.8, -10.0)
+		return
+	wave_delay = maxf(0.0, wave_delay - delta)
+	active_mission["wave_delay"] = wave_delay
+	if wave_delay > 0.0 or wave >= ENDGAME_WAVE_SLOTS.size():
+		return
+	active_mission["wave"] = wave + 1
+	active_mission["wave_delay"] = 0.0
+	_setup_mission_enemies()
+	_select_best_target()
+	_add_notice("回声断层 T%d  //  第%d/%d波 · 增援抵达" % [
+		int(active_mission.get("tier", 1)), wave + 1, int(active_mission.get("wave_count", 3)),
+	], COLOR_AMBER, 3.0)
+	if audio != null:
+		audio.play("ui", 0.9, -8.0)
 
 
 func _fail_active_mission(reason: String) -> void:
@@ -1552,6 +1651,16 @@ func _complete_active_mission() -> void:
 		campaign_stage = clampi(int(completed.get("campaign_stage", campaign_stage)) + 1, 0, CareerCatalog.CAMPAIGN_STAGE_COUNT)
 		completed["campaign_complete"] = campaign_stage >= CareerCatalog.CAMPAIGN_STAGE_COUNT
 		completed["campaign_next_stage"] = campaign_stage
+	if String(completed.get("type", "")) == "endgame":
+		var cleared_tier: int = clampi(int(completed.get("tier", 1)), 1, CareerCatalog.ENDGAME_MAX_TIER)
+		var first_clear: bool = cleared_tier > endgame_best_tier
+		endgame_clears += 1
+		endgame_best_tier = maxi(endgame_best_tier, cleared_tier)
+		endgame_tier = clampi(maxi(endgame_tier, cleared_tier + 1), 1, CareerCatalog.ENDGAME_MAX_TIER)
+		completed["endgame_clear"] = true
+		completed["endgame_cleared_tier"] = cleared_tier
+		completed["endgame_next_tier"] = endgame_tier
+		completed["endgame_first_clear"] = first_clear
 	last_mission_result = completed
 	active_mission = {}
 	target = null
@@ -1985,6 +2094,9 @@ func save_career() -> bool:
 		"job_serial": job_serial,
 		"missions_completed": missions_completed,
 		"campaign_stage": campaign_stage,
+		"endgame_tier": endgame_tier,
+		"endgame_best_tier": endgame_best_tier,
+		"endgame_clears": endgame_clears,
 		"last_station_id": last_station_id,
 		"current_system_id": current_system_id,
 		"active_mission": active_mission.duplicate(true) if not active_mission.is_empty() else {},
@@ -2074,6 +2186,9 @@ func _load_career() -> bool:
 	job_serial = int(data.get("job_serial", 0))
 	missions_completed = int(data.get("missions_completed", 0))
 	campaign_stage = clampi(int(data.get("campaign_stage", 0)), 0, CareerCatalog.CAMPAIGN_STAGE_COUNT)
+	endgame_best_tier = clampi(int(data.get("endgame_best_tier", 0)), 0, CareerCatalog.ENDGAME_MAX_TIER)
+	endgame_clears = maxi(0, int(data.get("endgame_clears", 0)))
+	endgame_tier = clampi(int(data.get("endgame_tier", 1)), 1, mini(CareerCatalog.ENDGAME_MAX_TIER, maxi(1, endgame_best_tier + 1)))
 	last_station_id = String(data.get("last_station_id", "kepler7"))
 	if not CareerCatalog.STATIONS.has(last_station_id):
 		last_station_id = "kepler7"
@@ -3412,6 +3527,42 @@ func _run_capture() -> void:
 			await _wait_physics_frames(4)
 			_encounter_timer = 0.05
 			await _wait_physics_frames(8)
+		"endgame":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("zenith_spire")
+			await _wait_process_frames(4)
+			abandon_active_mission()
+			campaign_stage = 6
+			endgame_best_tier = 1
+			endgame_clears = 1
+			endgame_tier = 2
+			base_menu._set_tab("bar")
+			await _wait_process_frames(10)
+			base_menu._scroll.scroll_vertical = 190
+			await _wait_process_frames(12)
+		"endgame_wave":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("zenith_spire")
+			await _wait_process_frames(4)
+			abandon_active_mission()
+			campaign_stage = 6
+			endgame_best_tier = 1
+			endgame_clears = 1
+			endgame_tier = 2
+			base_menu._set_tab("bar")
+			await _wait_process_frames(6)
+			base_menu._on_accept_endgame()
+			await _wait_physics_frames(4)
+			active_mission["wave"] = 3
+			active_mission["progress"] = 5
+			active_mission["wave_delay"] = 0.0
+			kills = 5
+			kill_goal = 10
+			_setup_mission_enemies()
+			_select_best_target()
+			await _wait_physics_frames(14)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

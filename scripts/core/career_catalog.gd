@@ -286,6 +286,7 @@ const _BOARD_EXTRAS: Array = [
 # Names, dialogue and story are original; only the mission-chain structure
 # follows Freelancer's campaign pacing (hub job -> clue -> border run -> finale).
 const CAMPAIGN_STAGE_COUNT: int = 6
+const ENDGAME_MAX_TIER: int = 12
 const CAMPAIGN_STAGES: Array = [
 	{
 		"act": 1, "act_title": "第一幕 · 静默航标", "title": "主线 I-1 · 失真的遥测",
@@ -535,6 +536,25 @@ static func campaign_mission(stage: int) -> Dictionary:
 	return mission
 
 
+static func endgame_reward(tier: int) -> int:
+	return 3200 + clampi(tier, 1, ENDGAME_MAX_TIER) * 1800
+
+
+static func endgame_mission(tier: int) -> Dictionary:
+	var chosen_tier: int = clampi(tier, 1, ENDGAME_MAX_TIER)
+	return {
+		"id": "endgame-echo-rift-%d" % chosen_tier,
+		"title": "终局行动 · 回声断层 T%d" % chosen_tier,
+		"brief": "远星门沉默后，天顶星域的深空拓荒队再次收到周期性回声。跨越三波掠夺者断层：第一波2机、第二波3机、第三波5机（含头目）。每清一波增援在短暂信号延迟后抵达；清空10机后回天顶塔城结算。",
+		"type": "endgame", "issuer_station": "zenith_spire", "issuer_faction": "ofa",
+		"slots": [0, 1, 2, 3, 4], "target_slot": -1, "required": 10,
+		"reward": endgame_reward(chosen_tier), "rep_reward": minf(0.24, 0.10 + 0.01 * float(chosen_tier)),
+		"mission_item": "", "mission_item_qty": 1, "time_limit": 0.0, "allow_gate": false,
+		"is_endgame": true, "tier": chosen_tier, "wave": 1, "wave_count": 3, "wave_delay": 0.0,
+		"difficulty": min(10, 1 + chosen_tier / 2), "progress": 0, "mission_item_collected": false,
+	}
+
+
 static func starter_mission() -> Dictionary:
 	var mission: Dictionary = _TEMPLATES["kepler7"][0].duplicate(true)
 	mission["id"] = "intro-clear-3"
@@ -599,6 +619,8 @@ static func mission_target_text(mission: Dictionary) -> String:
 		return "依次巡查 %d 个航点 · 半径 %.0fm · 限时 %.0fs" % [
 			int(mission.get("waypoint_count", 3)), float(mission.get("waypoint_radius", 110.0)), float(mission.get("time_limit", 0.0)),
 		]
+	if type == "endgame":
+		return "三波共 %d 架 · 每波清除后短暂延迟增援 · 档位 T%d" % [required, int(mission.get("tier", 1))]
 	if target_slot >= 0:
 		return "击毁指定目标（槽位 %d）" % target_slot
 	return "击毁 %d 架掠夺者" % required
@@ -618,5 +640,7 @@ static func mission_type_label(type_id: String) -> String:
 			return "护航押运 / ESCORT"
 		"patrol":
 			return "航标巡查 / PATROL"
+		"endgame":
+			return "终局行动 / ECHO RIFT"
 		_:
 			return type_id.to_upper()

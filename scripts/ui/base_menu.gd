@@ -345,6 +345,38 @@ func _render_bar(sid: String) -> void:
 		else:
 			_content.add_child(_label("下一段主线需前往 %s 的酒吧接取；可先用星图规划航线。" % String(campaign.get("issuer_title", "")), 13, AMBER))
 	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	var endgame_status: Dictionary = game.call("get_endgame_status")
+	if bool(endgame_status.get("unlocked", false)):
+		_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+		_content.add_child(_label("终局行动 // 回声断层  [已通关 %d 次 · 最高 T%d]" % [int(endgame_status.get("clears", 0)), int(endgame_status.get("best_tier", 0))], 16, Color("#ffcf6a"), true))
+		_content.add_child(_label(String(endgame_status.get("brief", "")), 14, Color("#bfd3e2")))
+		var endgame_mission: Dictionary = endgame_status.get("mission", {})
+		_content.add_child(_label("当前档位 T%d / 最高可挑战 T%d  ·  三波共10机（2→3→5）  ·  奖励 %s CR  ·  声望 +%.2f" % [
+			int(endgame_status.get("tier", 1)), int(endgame_status.get("max_tier", 1)), _format_number(int(endgame_status.get("reward", 0))),
+			float(endgame_mission.get("rep_reward", 0.0)),
+		], 13, MUTED, false, true))
+		if bool(endgame_status.get("available_here", false)):
+			var tier_row := _row()
+			var tier_label := _label("选择回声断层档位：T%d（通关奖励递增，敌人逐档增强；仅可挑战已解锁档）" % int(endgame_status.get("tier", 1)), 14, CYAN, true)
+			tier_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tier_row.add_child(tier_label)
+			var lower_button := _button("降档", false, 76.0, 34.0, 14)
+			lower_button.disabled = int(endgame_status.get("tier", 1)) <= 1
+			lower_button.pressed.connect(_on_endgame_tier.bind(-1))
+			tier_row.add_child(lower_button)
+			var higher_button := _button("升档", false, 76.0, 34.0, 14)
+			higher_button.disabled = int(endgame_status.get("tier", 1)) >= int(endgame_status.get("max_tier", 1))
+			higher_button.pressed.connect(_on_endgame_tier.bind(1))
+			tier_row.add_child(higher_button)
+			_content.add_child(tier_row)
+			var start_endgame_button := _button("开始终局行动", true, 240.0, 40.0, 16)
+			start_endgame_button.pressed.connect(_on_accept_endgame)
+			_content.add_child(start_endgame_button)
+		elif not (game.active_mission as Dictionary).is_empty():
+			_content.add_child(_label("当前合同进行中；完成后回天顶塔城酒吧可开始/调整终局行动。", 13, MUTED))
+		else:
+			_content.add_child(_label("回声断层试炼仅在 Zenith Crown 的天顶塔城开放；完成主线后飞往新边疆。", 13, AMBER))
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
 	if not (game.active_mission as Dictionary).is_empty():
 		var mission: Dictionary = game.active_mission
 		_content.add_child(_label("当前合同  //  %s" % String(mission.get("title", "")), 20, CYAN, true))
@@ -683,6 +715,21 @@ func _on_remove_turret(socket_index: int) -> void:
 	else:
 		_say("炮塔卸下失败：该位为空或不在基地。", AMBER)
 	refresh()
+
+
+func _on_endgame_tier(delta: int) -> void:
+	if bool(game.call("endgame_adjust_tier", delta)):
+		_say("终局行动档位已切到 T%d。" % int(game.endgame_tier), GREEN)
+	else:
+		_say("不能调整档位：已到当前可挑战的边界，或尚未解锁终局行动。", AMBER)
+	refresh()
+
+
+func _on_accept_endgame() -> void:
+	var status: Dictionary = game.call("get_endgame_status")
+	if not bool(status.get("available_here", false)) or not bool(game.call("accept_mission", status.get("mission", {}))):
+		_say("无法开始终局行动：需完成主线、在天顶塔城且当前没有其他合同。", AMBER)
+		refresh()
 
 
 func _supply_held(supply_id: String) -> int:

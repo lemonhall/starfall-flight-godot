@@ -18,6 +18,11 @@ var active: bool = false
 
 var max_hull: float = 70.0
 var max_shield: float = 30.0
+var base_max_hull: float = 70.0
+var base_max_shield: float = 30.0
+var base_bolt_damage: float = 7.0
+var base_max_speed: float = 45.0
+var base_fire_interval: float = 1.9
 var hull: float = 70.0
 var shield: float = 30.0
 var shield_type: StringName = CombatCatalog.POSITRON
@@ -121,7 +126,24 @@ func configure_raider(index: int, ace: bool) -> void:
 		turn_rate = 1.08 + float(index) * 0.025
 		fire_interval = 2.0 + float(index) * 0.12
 		bolt_damage = 4.5
+	base_max_hull = max_hull
+	base_max_shield = max_shield
+	base_bolt_damage = bolt_damage
+	base_max_speed = max_speed
+	base_fire_interval = fire_interval
 	bolt_shield_damage = bolt_damage * 1.1
+	hull = max_hull
+	shield = max_shield
+
+
+func set_endgame_tier(tier: int) -> void:
+	var steps: float = float(maxi(0, tier - 1))
+	max_hull = base_max_hull * (1.0 + 0.20 * steps)
+	max_shield = base_max_shield * (1.0 + 0.12 * steps)
+	bolt_damage = base_bolt_damage * (1.0 + 0.06 * steps)
+	bolt_shield_damage = bolt_damage * 1.1
+	max_speed = base_max_speed * (1.0 + 0.02 * steps)
+	fire_interval = maxf(0.8, base_fire_interval * (1.0 - 0.025 * steps))
 	hull = max_hull
 	shield = max_shield
 
