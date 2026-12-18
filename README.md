@@ -17,7 +17,7 @@ cd E:\development\freelancer-flight-godot
 
 也可以用 Godot 4.7.2 打开 [project.godot](project.godot)，按 `F5`。脚本默认使用本机的 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；换机器时设置 `GODOT_BIN`，或执行 `.\run_game.ps1 -Godot "D:\Godot\godot.exe"`。
 
-已经用 Godot 4.7.2 自带的 Windows 模板导出并实际启动验证了 [STARFALL.exe](build/STARFALL.exe)（约 110 MB，内嵌 PCK，直接双击即可）。想从源码启动则用上面的 `run_game.ps1`。
+已经用 Godot 4.7.2 自带的 Windows 模板导出并实际启动验证了 `STARFALL.exe`（约 110 MB，内嵌 PCK，直接双击即可）。可在 [GitHub Release · checkpoint-2026-12-18-good-feel](https://github.com/lemonhall/starfall-flight-godot/releases/tag/checkpoint-2026-12-18-good-feel) 下载；想从源码启动则用上面的 `run_game.ps1`。
 
 ## 怎么玩
 
