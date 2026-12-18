@@ -177,3 +177,9 @@
 **复盘（v2.12 后，只剩第12轮最终收束）：**
 
 - 十二轮已经覆盖：飞行/战斗/三幕原创主线、星系/基地航行、巡航/贸易航道、动态经济、6任务形状、硬点/多火控组、自动炮塔、12星域/48基地、终局T1–T12、4舰体架构、武器Mk I–X/卖回、通缉/机动巡逻艇/缴罚金、逐船导弹挂架。与原版相比仍为原创程序化的“系统结构近似”，不是内容/资产等价：无原版剧情/地图/模型/音效/对白/多人；逐船完整模型、炮塔专属型号、商船运输/护航、NPC对话/过场、engine-kill/漂移/水雷/巡航干扰弹等仍缺或简化。**第12轮（最终）**：逐项对齐最终复盘与goal核验（是否可诚实complete/仍active由最终证据与持久目标状态决定）、README/所有文档/计数/旧档说明交叉复核、全量测试/bot/import/截图/exe smoke/远端tag/main/无Release/exe不上传证据，并发布v2.13.0最终版；不再新增系统，避免在收束轮扩大未验证面。
+
+## v2.13 最终验收轮 — 收束结论
+
+- **未新增玩法**。最终复跑：Godot `--import`退出0/错误0；`run_tests.ps1` **1877 passed,0 failed**；bot `victory kills=3/3 credits=2900 shots=136 hits=115 accuracy=84.6% time=37.5s wall_frames=1876`；本地导出`build/STARFALL.exe` **109,642,592 bytes**/SHA256 `96CF7692…C97CBE`/`--capture-mode=endgame_wave`退出0并产出1440×900终局战图；30张PNG全为1440×900且无`.import`；重拍title/missiles到tests/logs核对。
+- **发布合规**：`.gitignore:15:build/`；`git ls-files`无exe/build；GitHub releases API只返回3个旧Release(`checkpoint-2026-12-18-good-feel`,`v1.0.1`,`v1.1.0`)，无v2.x/无新Release/无新资产；最终只推main+tag v2.13.0。远端main/tag v2.13.0核对通过、工作树干净。
+- **最终结论**：12轮“系统结构贴近+每轮验证/发布”的持续迭代目标完成，goal在最终tag推送后complete；**不是**2003《Freelancer》完整重制：无原版剧情/地图/模型/音轨/对白/多人，21船仅4程序化家族非独立模型，炮塔/商船/护航/通缉追捕深度与12/48规模仍简化。完整逐项评分卡/版本清单/证据/余下差距/恢复优先级见 [final-acceptance.md](final-acceptance.md)。不再自动开启新轮。

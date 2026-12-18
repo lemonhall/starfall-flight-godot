@@ -264,3 +264,8 @@
 - BaseMenu._render_equipment导弹挂架区（逐槽按键[slot+5]/型号/弹药当前上限/船体护盾伤害/追踪/最高速/备注 + 切换型号按钮，3槽全齐禁用）；_on_cycle_missile_slot中文status+refresh；capture mode missiles（买Swift，装备商scroll100000展示导弹挂架、切换型号启用）；纯21船槽/默认/合法/数量/Kestrel与Swift顺序；runtime _test_missile_racks完整（Kestrel三槽旧键6/7、Swift两槽键6 Easer/键7拒、装备商切Stalker/Eraser status、无效slot拒、买回Kestrel补Javelin、3槽无替代、再买Swift切Javelin、save覆盖load exact、旧v1 default三槽）。
 - 验收：1877断言0失败（v2.11 1782+95新）；bot仍3/3/2900CR/136/115/84.6%/37.5s；30张1440x900窗口图（29重拍+新增missiles.png）；本地exe冒烟`--capture-mode=missiles`；exe不上传/无release，tag v2.12.0。
 - 下一轮（12/12最终）：全量对照复盘/最终验收/文档计数交叉核对/最终import+full tests+bot+exe smoke+远端/main/tag/无Release检查。
+
+## 最终验收（v2.13.0，第12/12收束轮）
+
+- 无新增玩法。最终复跑import退出0/错误0；`run_tests.ps1`1877 passed/0 failed；bot victory 3/3 credits2900 shots136 hits115 accuracy84.6% time37.5s wall_frames1876；最终exe 109,642,592 bytes SHA256 `96CF7692DA48C031C878D8240D6C0DBB5AA1B1AD329B4C4FFE95BE0FD6C97CBE`冒烟`--capture-mode=endgame_wave`退出0/1440×900；30张PNG全部实测1440×900无`.import`；重拍title/missiles到tests/logs；GitHub releases API仅3个旧Release无v2.x/无新Release；git ls-files无exe/build（`.gitignore:15:build/`）；最终只推main+tag v2.13.0；远端正引用与干净工作树核对。
+- 最终评分卡/13版本交付清单/用户要求核对/剩余差距与恢复优先级见 [final-acceptance.md](final-acceptance.md)；goal在本轮完成并标记complete。
