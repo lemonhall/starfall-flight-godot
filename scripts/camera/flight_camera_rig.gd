@@ -18,9 +18,14 @@ var title_drift: bool = false
 var forced_mouse_active: bool = false
 var forced_mouse: Vector2 = Vector2.ZERO
 var _title_time: float = 0.0
+var _camera_ship_origin: Vector3 = Vector3.ZERO
+var _camera_ship_forward: Vector3 = Vector3.FORWARD
 
 
 func _ready() -> void:
+	# This rig is driven in _process from the ship's interpolated render
+	# transform. Its own transform must not be physics-interpolated again.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	look_rig = Node3D.new()
 	look_rig.name = "LookAheadRig"
 	add_child(look_rig)
@@ -44,8 +49,11 @@ func setup(target_ship: PlayerShip) -> void:
 func snap() -> void:
 	if ship == null:
 		return
-	global_position = ship.global_position
-	var forward: Vector3 = ship.get_forward()
+	var ship_xform: Transform3D = ship.global_transform
+	global_position = ship_xform.origin
+	_camera_ship_origin = ship_xform.origin
+	_camera_ship_forward = -ship_xform.basis.z.normalized()
+	var forward: Vector3 = _camera_ship_forward
 	var up: Vector3 = Vector3.UP
 	if global_basis.y.length_squared() > 0.5:
 		up = global_basis.y.normalized()
@@ -78,8 +86,15 @@ func _process(delta: float) -> void:
 	# The rig position tracks the physics body directly; only orientation is
 	# damped. A short exponential slerp is the Godot equivalent of DampS.
 	var alpha: float = 1.0 - exp(-smooth_speed * delta)
-	global_position = ship.global_position
-	var target_basis: Basis = Basis.looking_at(ship.get_forward(), global_basis.y.normalized())
+	# With physics interpolation enabled, read the ship's interpolated render
+	# transform. Using the raw RigidBody3D transform here would make the camera
+	# follow the previous 50 Hz step while the renderer draws the new one,
+	# causing the player's own ship to flicker left/right during A/D strafing.
+	var ship_xform: Transform3D = ship.get_global_transform_interpolated()
+	_camera_ship_origin = ship_xform.origin
+	_camera_ship_forward = -ship_xform.basis.z.normalized()
+	global_position = _camera_ship_origin
+	var target_basis: Basis = Basis.looking_at(_camera_ship_forward, global_basis.y.normalized())
 	global_basis = global_basis.slerp(target_basis, alpha).orthonormalized()
 
 	var mouse: Vector2 = _get_mouse()
@@ -107,5 +122,5 @@ func _look_at_ship_horizon() -> void:
 	# The camera always points to a far point straight ahead of the ship. The
 	# look-ahead rig only moves the camera around that point, changing which
 	# part of the scene fills the frame.
-	var target: Vector3 = ship.global_position + ship.get_forward() * 100.0
+	var target: Vector3 = _camera_ship_origin + _camera_ship_forward * 100.0
 	camera.look_at(target, look_rig.global_basis.y)

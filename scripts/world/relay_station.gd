@@ -58,6 +58,7 @@ func _build() -> void:
 	# Ring assembly rotates around the station's Z axis.
 	rotor = Node3D.new()
 	rotor.name = "Rotor"
+	rotor.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(rotor)
 	MeshKit.part(rotor, "HabitatRing", MeshKit.torus(28.2, 34.2, 56, 14), steel, Vector3.ZERO, Vector3(90, 0, 0))
 	MeshKit.part(rotor, "RingUnderside", MeshKit.torus(29.7, 32.7, 56, 10), dark, Vector3(0, 0, 0.35), Vector3(90, 0, 0))

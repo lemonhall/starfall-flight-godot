@@ -73,8 +73,8 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。当前结果：单元 + 场景 **78 项全过**；新物理下自动通关 `victory`，5/5 击毁，约 36 秒航时，护盾 64 / 船体 100。
-- `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 50 --script ...`）在 `--` 前，游戏参数在 `--` 后。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。当前结果：单元 + 场景 **80 项全过**；新物理下自动通关 `victory`，5/5 击毁，约 36 秒航时，护盾 64 / 船体 100。
+- `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
 - 仅支持键鼠；未做手柄映射。中文依赖系统字体回退，非 Windows 平台如缺字体需要换成自己的字体资源。
 - 上游许可证的 “not sold on Unity Asset Store” 条款已保留在 `THIRD_PARTY_NOTICES.md`。本项目未打包任何上游二进制资产。
@@ -82,3 +82,13 @@
 - 导出 exe 在重定向 stdio 跑自动截图时仍会打几条 `user://logs` / 根证书读取告警（无视觉或玩法影响，退出码 0、截图成功），通过资源管理器双击没有控制台窗口。源工程和自动测试没有这些告警。
 - 流程教训来自 `godot-procedural-arpg` SKILL：别用没有超时的直连管道；引擎参数和游戏参数必须分清 `--` 边界；每次改动补“import/解析日志干净 + 全量自动测试 + 截图实际看”三套证据，并先确认目标 Godot 版本。
 - 手感回归指标已固化在测试里：力/力矩/50 Hz/稳态速度/角速度/旧版阻尼因子/横移轴平滑；真实 RigidBody3D 4 秒满油门实测约 99.4 m/s、1 秒滑行后约 14.0 m/s；相机 look-ahead 的两个方向用屏幕投影实测。
+
+## 渲染平滑：A/D 横移时“只有自己的飞船在抽”
+
+原因不是 A/D 输入或机体模型，而是 **50 Hz 物理步进与 60+ fps 渲染的相位差**：
+
+- `PlayerShip` 是 Rigidbody3D，位置在物理 tick 更新。第一版的相机在 `_process` 读取未经插值的 `ship.global_position`，飞船网格却由渲染器用新一步的物理姿态绘制。没有物理 tick 的渲染帧里，相机“追上”新位置而船没动；下一帧船又跨一步。于是飞船相对镜头左右来回跳。
+- 概率上每 6 个 60 fps 渲染帧会撞上一次 50 Hz tick（60/50=1.2）。数值探针在 60 fps / 50 Hz 下看到 ship screen x 在无 tick 帧回跳 −4.6、−9、−13、−17、−21 px，下一帧又弹回。前景小行星和尾迹也在动，所以它看起来像“只有自己的船卡帧”。
+- 修复：打开 `physics/common/physics_interpolation=true`。`FlightCameraRig` 的 `_process` 从 `ship.get_global_transform_interpolated().origin/basis` 取和渲染器同一份插值姿态；相机 rig 自己标 `PHYSICS_INTERPOLATION_MODE_OFF`，避免二次插值。`EngineTrails` 同样采样这个插值变换。
+- 由 `_process` 驱动的转子、拾取物、爆炸 blob 都标 OFF；机体微振动从 `_process` 挪到 `_physics_process`，跟随身体一起被插值。子弹、导弹、敌机是在 `_physics_process`/物理步移动，自动享受插值。
+- 回归测量：修复后同一 60/50 环境下横移 42 帧，飞船屏幕 x 二阶差分最大 **0.187 px**（阈值 1.5 px；未修时几十 px）。该断言固化在 `tests/run_tests.gd`，并由 `run_tests.ps1` 以 `--fixed-fps 60` 运行，防止以后把 `get_global_transform_interpolated()` 或物理插值开关弄丢。

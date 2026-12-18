@@ -126,6 +126,8 @@ func _test_runtime() -> void:
 	_check(game.get("state") == "title", "scene opens on the title screen")
 	game.call("start_game", false)
 	await physics_frame
+
+
 	_check(game.get("state") == "playing", "start_game enters the flight state")
 	_check(game.get("enemies").size() == 5, "five raiders spawn for the contract")
 	var player = game.get("player")
@@ -180,6 +182,45 @@ func _test_runtime() -> void:
 	await _test_combat_loops(game, player)
 	game.queue_free()
 	await process_frame
+
+
+func _test_strafe_render_smoothness(game: Node, player: PlayerShip) -> void:
+	print("-- A/D strafe render smoothness (60 fps process / 50 Hz physics)")
+	var rig: FlightCameraRig = game.get("camera_rig")
+	for raider: RaiderShip in game.get("enemies"):
+		raider.set_active(false)
+	var center: Vector2 = root.get_visible_rect().size * 0.5
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 350.0, 0.0))
+	player.linear_velocity = Vector3.ZERO
+	player.angular_velocity = Vector3.ZERO
+	player.flight.reset(0.72)
+	player.set_controls_active(true)
+	player.set_control_override(center, 0.0, 0.0, 1.0, false)
+	player.clear_trails()
+	rig.title_drift = false
+	rig.active = true
+	rig.set_forced_mouse(true, center)
+	rig.snap()
+	await physics_frame
+	# Let the smoothed A/D axis and lateral speed build before sampling.
+	for i: int in 20:
+		await physics_frame
+	var screen_x: Array[float] = []
+	for i: int in 42:
+		await process_frame
+		# This coroutine resumes before nodes' _process; both values below are
+		# therefore from the same just-finished rendered frame, before the next
+		# physics step touches them.
+		var rendered_ship: Vector3 = player.get_global_transform_interpolated().origin
+		screen_x.append(rig.camera.unproject_position(rendered_ship).x)
+	var max_second_difference: float = 0.0
+	for i: int in range(2, screen_x.size()):
+		var previous_step: float = screen_x[i - 1] - screen_x[i - 2]
+		var current_step: float = screen_x[i] - screen_x[i - 1]
+		max_second_difference = maxf(max_second_difference, absf(current_step - previous_step))
+	print("    strafe screen-x second difference max=%.3f px over %d frames" % [max_second_difference, screen_x.size()])
+	_check(screen_x[42 - 1] - screen_x[0] > 10.0, "A/D produces real lateral screen motion during the sample")
+	_check(max_second_difference < 1.5, "A/D strafing has no alternating ship-position jitter at 60 fps / 50 Hz")
 
 
 func _test_measured_rigidbody_and_camera(game: Node, player: PlayerShip) -> void:
@@ -253,6 +294,9 @@ func _test_measured_rigidbody_and_camera(game: Node, player: PlayerShip) -> void
 	_check(top_screen.y < centered_ship.y - 8.0, "mouse above centre raises the ship in frame (camera looks upward)")
 	print("    ship screen position center=%s right=%s top_y=%.1f (center_y=%.1f)" % [str(base_screen.round()), str(right_screen.round()), top_screen.y, centered_ship.y])
 
+	game.call("start_game", false)
+	await physics_frame
+	await _test_strafe_render_smoothness(game, player)
 	game.call("start_game", false)
 	await physics_frame
 

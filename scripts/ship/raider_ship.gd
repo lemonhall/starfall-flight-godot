@@ -134,6 +134,7 @@ func reset_raider(
 	_bank = 0.0
 	_death_time = 0.0
 	global_position = spawn_position
+	reset_physics_interpolation()
 	var direction: Vector3 = Vector3.ZERO
 	if player != null:
 		direction = (player.global_position - spawn_position).normalized()

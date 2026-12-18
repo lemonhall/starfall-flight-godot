@@ -17,7 +17,7 @@ cd E:\development\freelancer-flight-godot
 
 也可以用 Godot 4.7.2 打开 [project.godot](project.godot)，按 `F5`。脚本默认使用本机的 `E:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe`；换机器时设置 `GODOT_BIN`，或执行 `.\run_game.ps1 -Godot "D:\Godot\godot.exe"`。
 
-已经用 Godot 4.7.2 自带的 Windows 模板导出并实际启动验证了 `STARFALL.exe`（约 110 MB，内嵌 PCK，直接双击即可）。可在 [GitHub Release · checkpoint-2026-12-18-good-feel](https://github.com/lemonhall/starfall-flight-godot/releases/tag/checkpoint-2026-12-18-good-feel) 下载；想从源码启动则用上面的 `run_game.ps1`。
+已经用 Godot 4.7.2 自带的 Windows 模板导出并实际启动验证了 `STARFALL.exe`（约 110 MB，内嵌 PCK，直接双击即可）。可在 [GitHub Release · v1.0.1（A/D 横移平滑）](https://github.com/lemonhall/starfall-flight-godot/releases/tag/v1.0.1) 下载；想从源码启动则用上面的 `run_game.ps1`。
 
 ## 怎么玩
 
@@ -62,10 +62,10 @@ cd E:\development\freelancer-flight-godot
 
 - 脚本使用 [tools/run_godot.ps1](tools/run_godot.ps1)（从 `godot-procedural-arpg` SKILL 的超时安全启动器搬来）：console exe、日志写文件、超时杀进程树，避免 Godot 卡死把外层也拖住。日志在 `tests/logs/`，不入库。
 - `tests/run_tests.gd`：原版参数数值 oracle、真实 RigidBody 4 秒加速/1 秒滑行实测、look-ahead 屏幕投影方向、飞行控制律、提前量、雷达坐标、真实炮口弹道、AI 火力、导弹、敌人击毁、掉落、靠港与维修、暂停/帮助、失败与重开。
-- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向和武器清掉 5 架敌机，再飞回中继站靠港。新物理下实测 `state=victory, kills=5/5, 35.8s, shield=64, hull=100`。
-- `screenshots/title.png` 等七张图来自 **Godot 4.7.2** 实际 Forward+ 渲染（1440×900，RTX 2070），已逐张看过中文排版、HUD 和战斗特效；导出的 exe 也跑过 `--capture-mode=title` 并生成截图。
+- `tests/playthrough.gd`：无头自动驾驶，用真实 W/S 油门、鼠标转向和武器清掉 5 架敌机，再飞回中继站靠港。新物理下实测 `state=victory, kills=5/5, 36.4s, shield=64, hull=100`。
+- `screenshots/title.png` 等七张图来自 **Godot 4.7.2** 实际 Forward+ 渲染（本机窗口实际抓图 1440×881；窗口受桌面可用高度裁切，UI 按锚点自适应，RTX 2070），已逐张看过中文排版、HUD 和战斗特效；导出的 exe 也跑过自动截图。
 
-三件套复查：4.7.2 `--import` 日志无错误；**78 项断言全过**；自动通关 `victory, 5/5, 35.8s`；截图实际检查。重导出命令：`.\tools\run_godot.ps1 -Headless -GodotArgs '--export-release Windows E:/development/freelancer-flight-godot/build/STARFALL.exe' -TimeoutSec 180 -LogPath build/export.log`。
+三件套复查：4.7.2 `--import` 日志无错误；**80 项断言全过**；自动通关 `victory, 5/5, 36.4s`；截图实际检查。`run_tests.ps1` 故意用 **60 fps 渲染 / 50 Hz 物理** 跑回归，专门捕获下面的横移抖动。重导出命令：`.\tools\run_godot.ps1 -Headless -GodotArgs '--export-release Windows E:/development/freelancer-flight-godot/build/STARFALL.exe' -TimeoutSec 180 -LogPath build/export.log`。
 
 ## 手感校准
 
@@ -82,6 +82,10 @@ cd E:\development\freelancer-flight-godot
 | 相机 | FOV 60；鼠标右移，相机右侧绕飞、飞船在画面里向左摆 |
 
 完整对照、惯量推导和仍存在的偏差见 [上游手感审计](docs/upstream-flight-analysis.md)。
+
+### 渲染平滑
+
+50 Hz 物理和 60+ fps 渲染的节拍差曾让 A/D 横移时**自己的飞船**在画面上来回抖：相机、尾迹和机体视觉动画在 `_process` 直接读未经插值的物理位置，物理 tick 落在两帧之间时，飞船相对镜头一跳再弹回；背景太大、流得太快，所以反而不容易看出来。现在项目启用 Godot 物理插值，相机、尾迹都从 `ship.get_global_transform_interpolated()` 取同一份渲染姿态，`_process` 驱动的转子/拾取物/爆炸特效和 `_physics_process` 驱动的机体微振动分别标清了插值模式。回归实测：60 fps / 50 Hz 下横移 42 帧，飞船屏幕 x 的二阶差分最大值从修复前几十像素降到 **0.187 px**。
 
 ## 范围
 

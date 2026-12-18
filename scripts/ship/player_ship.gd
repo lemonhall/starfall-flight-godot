@@ -90,8 +90,11 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not alive:
+		if visual != null:
+			visual.position = Vector3.ZERO
 		return
 	_clock += delta
+	_update_airframe_vibration()
 	_since_damage += delta
 	weapon_energy = minf(MAX_WEAPON_ENERGY, weapon_energy + 18.0 * delta)
 	if _since_damage > SHIELD_REGEN_DELAY and shield < MAX_SHIELD:
@@ -176,7 +179,12 @@ func _process(delta: float) -> void:
 		return
 	if alive and controls_enabled:
 		_sample_render_input(delta)
-	# Subtle airframe vibration while the engines are under load.
+
+
+## Subtle airframe vibration. This is stepped in physics with the body so
+## physics interpolation keeps it smooth at render rate; changing the visual
+## transform from _process caused its own 50/60 Hz micro-stutter.
+func _update_airframe_vibration() -> void:
 	if controls_enabled and alive:
 		var amp: float = 0.008 + flight.throttle * 0.012 + (0.012 if afterburning else 0.0)
 		visual.position = Vector3(sin(_clock * 37.0) * amp, cos(_clock * 43.0) * amp * 0.7, 0.0)
@@ -248,6 +256,7 @@ func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.0) -> v
 	global_transform = spawn_transform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	reset_physics_interpolation()
 	hull = MAX_HULL
 	shield = MAX_SHIELD
 	boost = MAX_BOOST

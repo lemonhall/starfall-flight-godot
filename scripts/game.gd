@@ -722,6 +722,7 @@ func _fire_missile() -> void:
 	var missile_node := _build_missile_visual()
 	add_child(missile_node)
 	missile_node.global_position = launch_position
+	missile_node.reset_physics_interpolation()
 	_orient_node(missile_node, launch_direction)
 	_missiles.append({
 		"node": missile_node,
@@ -770,6 +771,7 @@ func _spawn_laser_bolt(friendly: bool, origin: Vector3, direction: Vector3, spee
 	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(bolt)
 	bolt.global_position = origin
+	bolt.reset_physics_interpolation()
 	_orient_node(bolt, direction)
 	var coin: Dictionary = {
 		"node": bolt,
@@ -983,6 +985,7 @@ func _on_raider_destroyed(raider: RaiderShip) -> void:
 func _spawn_pickup(position_at: Vector3, value: int, initial_velocity: Vector3) -> void:
 	var node := Node3D.new()
 	node.name = "SalvageCore"
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var glow: StandardMaterial3D = MeshKit.glow_material(Color("#ffc76a"), 4.6)
 	var shell: StandardMaterial3D = MeshKit.material(Color("#8b6a3e"), 0.65, 0.32, Color("#ffb454"), 0.8)
 	MeshKit.part(node, "Core", MeshKit.sphere(0.72, 1.44, 12, 6), glow, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.35, 1.0))
@@ -1099,6 +1102,7 @@ func _spawn_flash(
 	var mat: StandardMaterial3D = MeshKit.additive(color)
 	var node := MeshInstance3D.new()
 	node.name = "EnergyFlash"
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	node.mesh = _fx_sphere_mesh
 	node.material_override = mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1207,9 +1211,15 @@ func _run_capture() -> void:
 			player.angular_velocity = Vector3.ZERO
 			player.flight.throttle = 0.78
 			player.set_control_override(mouse_mid, 0.0, 0.0, 0.0, false)
+			player.reset_physics_interpolation()
 			player.clear_trails()
 			camera_rig.snap()
 			camera_rig.set_forced_mouse(true, mouse_mid)
+			# One render-frame delay: reset_physics_interpolation() can still
+			# present the pre-teleport render transform for this one _process
+			# tick. Discard that stale ribbon sample before recording the sortie.
+			await get_tree().process_frame
+			player.clear_trails()
 			await _wait_physics_frames(8)
 			# Stage a close-range brawl in front of the opening camera.
 			var origin: Vector3 = player.global_position
@@ -1226,6 +1236,7 @@ func _run_capture() -> void:
 			for index: int in enemies.size():
 				enemies[index].global_position = staged_positions[index]
 				enemies[index].velocity = Vector3.ZERO
+				enemies[index].reset_physics_interpolation()
 				enemies[index]._fire_cooldown = 0.06 + 0.02 * float(index)
 			# Keep the ace unobstructed in the QA beauty shot by sliding one
 			# distant center-line hero rock out of the projected silhouette.
@@ -1257,6 +1268,7 @@ func _run_capture() -> void:
 			target = null
 			player.global_position = station.global_position + Vector3(0, 0, 42)
 			player.linear_velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
 			request_dock()
 			await _wait_process_frames(10)
 		"dead":
