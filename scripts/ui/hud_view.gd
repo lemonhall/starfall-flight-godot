@@ -715,6 +715,24 @@ func _draw_patrol_markers(player: PlayerShip, w: float, h: float) -> void:
 		_draw_diamond(point, 6.0, color, false)
 		draw_arc(point, 11.0, 0.0, TAU, 12, Color(color, 0.5), 1.0, true)
 		_text(Vector2(point.x - 95.0, point.y - 23.0), "巡查哨 · %03dm" % int(roundf(distance)), 11, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 190.0, true)
+	for patrol_ship: Dictionary in game.faction_patrols:
+		var patrol_node: Node = patrol_ship.get("node")
+		if not patrol_node is Node3D or not is_instance_valid(patrol_node):
+			continue
+		var patrol_position: Vector3 = (patrol_node as Node3D).global_position
+		var patrol_distance: float = player.global_position.distance_to(patrol_position)
+		if patrol_distance > 1500.0 or camera.is_position_behind(patrol_position):
+			continue
+		var patrol_faction: String = String(patrol_ship.get("faction", "ofa"))
+		var patrol_accent: Color = Color("#ffb454") if patrol_faction == "ofa" else (Color("#8af7c7") if patrol_faction == "helios" else Color("#ff9be0"))
+		var patrol_color: Color = Color(patrol_accent, 0.92 if patrol_distance <= float(patrol_ship.get("radius", 260.0)) else 0.72)
+		var patrol_screen: Vector2 = camera.unproject_position(patrol_position)
+		if patrol_screen.x < 30.0 or patrol_screen.x > w - 30.0 or patrol_screen.y < 150.0 or patrol_screen.y > h - 145.0:
+			continue
+		_draw_diamond(patrol_screen, 7.0, patrol_color, false)
+		draw_arc(patrol_screen, 13.0, 0.0, TAU, 16, Color(patrol_color, 0.65), 1.2, true)
+		var faction_short: String = String(CareerCatalog.FACTIONS.get(patrol_faction, {}).get("short", patrol_faction.to_upper()))
+		_text(Vector2(patrol_screen.x - 105.0, patrol_screen.y + 24.0), "%s 巡逻艇 · %03dm" % [faction_short, int(roundf(patrol_distance))], 11, patrol_color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 210.0, true)
 
 
 func career_station_title(station_id: String) -> String:

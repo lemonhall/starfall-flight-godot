@@ -259,8 +259,14 @@ const MISSION_ITEMS: Dictionary = {
 
 const BRIBE_COST: int = 500
 const BRIBE_REPUTATION: float = 0.15
+const WANTED_MAX_LEVEL: int = 5
+const WANTED_COST_BASE: int = 300
+const WANTED_COST_PER_LEVEL: int = 250
 const MIN_JOB_REPUTATION: float = -0.25
 const HULL_REPAIR_PRICE: int = 2
+
+static func wanted_clear_cost(level: int) -> int:
+	return WANTED_COST_BASE + WANTED_COST_PER_LEVEL * clampi(level, 1, WANTED_MAX_LEVEL)
 
 # Three extra board job shapes shared by every regional profile.
 # destination_station and waypoint_seed are filled by make_offers().

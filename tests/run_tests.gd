@@ -249,6 +249,7 @@ func _test_career_catalog() -> void:
 	_check(CareerCatalog.starter_mission()["type"] == "clear" and int(CareerCatalog.starter_mission()["required"]) == 3 and int(CareerCatalog.starter_mission()["reward"]) == 1700, "starter contract is a 3-raider clear for 1700 CR")
 	_check(CareerCatalog.reputation_label(-0.8) == "敌对" and CareerCatalog.reputation_label(0.0) == "中立" and CareerCatalog.reputation_label(0.8) == "盟友", "reputation labels cover hostile, neutral and allied bands")
 	_check(CareerCatalog.is_contraband("ofa", "light_arms") and CareerCatalog.is_contraband("ofa", "counterfeit") and CareerCatalog.is_contraband("helios", "tobacco") and not CareerCatalog.is_contraband("frontier", "counterfeit") and CareerCatalog.is_contraband("frontier", "alien_artifacts"), "contraband rules differ by jurisdiction (OFA arms/software, Helios tobacco, Frontier only alien relics)")
+	_check(CareerCatalog.wanted_clear_cost(1) == 550 and CareerCatalog.wanted_clear_cost(2) == 800 and CareerCatalog.wanted_clear_cost(5) == 1550 and CareerCatalog.wanted_clear_cost(99) == 1550, "wanted clear cost scales 550/800...1550 from level 1 to max5")
 	for system_id: String in UniverseCatalog.SYSTEM_ORDER:
 		var posts: Array[Dictionary] = UniverseCatalog.patrol_posts_for_system(system_id)
 		_check(posts.size() == 1 and String(posts[0]["faction"]) == String(UniverseCatalog.SYSTEMS[system_id]["faction"]) and float(posts[0]["radius"]) == 320.0 and (posts[0]["position"] as Vector3).length() > 200.0, "%s has one faction-aligned 320m inspection checkpoint" % system_id)
@@ -386,6 +387,7 @@ func _test_runtime() -> void:
 	await _test_endgame_trial(game, player)
 	await _test_hull_families(game, player)
 	await _test_weapon_grades_and_sellback(game, player)
+	await _test_wanted_patrols(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1054,6 +1056,7 @@ func _test_career_systems(game: Node, player: PlayerShip) -> void:
 	game.save_enabled = false
 	if FileAccess.file_exists(temp_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+
 
 	# Death: return to last station, keep ship/credits/upgrades, lose cargo and mission, do not refill consumables.
 	player.shield = 50.0
@@ -1840,6 +1843,8 @@ func _test_living_universe(game: Node, player: PlayerShip) -> void:
 	_check(not (game.get("cargo") as Dictionary).has("light_arms") and int((game.get("cargo") as Dictionary).get("water", 0)) == 3, "OFA checkpoint confiscates banned light arms but leaves legal water cargo")
 	_check(int(game.get("credits")) == 850 and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_before - 0.08), "contraband scan fines 15% of credits (150) and costs 0.08 OFA reputation")
 	_check(String(game.get("last_scan_result")).begins_with("seized:") and String(game.get("last_scan_result")).contains("light_arms") and player.alive and (game.get("active_mission") as Dictionary).is_empty(), "scan result records seized light arms; pilot survives and stays in free flight")
+	_check(int((game.get("wanted") as Dictionary).get("ofa", 0)) == 1, "contraband seizure raises OFA wanted level to 1")
+	(game.get("wanted") as Dictionary)["ofa"] = 0
 	game.set("_checkpoint_cooldown", 0.0)
 	game.set("cargo", {"water": 3})
 	var credits_after_scan: int = int(game.get("credits"))
@@ -2267,6 +2272,78 @@ func _test_weapon_grades_and_sellback(game: Node, player: PlayerShip) -> void:
 	old_file.store_string(JSON.stringify({"version": 1, "credits": 7777, "ship_id": "kestrel", "last_station_id": "kepler7"}))
 	old_file.close()
 	_check(bool(game.call("_load_career")) and (game.get("weapon_tiers") as Dictionary) == CombatCatalog.default_weapon_tiers() and _near(float(player.active_weapon()["hull_damage"]), 6.0), "old v1 save without weapon_tiers defaults to Mk I and baseline Photon stats")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+
+
+func _test_wanted_patrols(game: Node, player: PlayerShip) -> void:
+	print("-- wanted levels, moving faction patrols, bribe clearance and hunter escalation")
+	game.call("start_game", false)
+	await physics_frame
+	var wanted_initial: Dictionary = game.get("wanted")
+	_check(int(wanted_initial.get("ofa", -1)) == 0 and int(wanted_initial.get("helios", -1)) == 0 and int(wanted_initial.get("frontier", -1)) == 0 and not bool((game.call("get_wanted_status") as Dictionary).get("any_wanted", true)), "new career starts with zero wanted levels in all three lawful factions")
+	var patrols: Array = game.get("faction_patrols")
+	_check(patrols.size() == 1 and patrols[0]["node"] is FactionPatrol and String(patrols[0]["faction"]) == "ofa" and String(patrols[0]["title"]).contains("OFA"), "Kepler loads one moving OFA faction patrol craft")
+	var patrol_node: Node3D = (patrols[0]["node"] as FactionPatrol)
+	var patrol_before: Vector3 = patrol_node.global_position
+	await physics_frame
+	await physics_frame
+	var patrol_after: Vector3 = patrol_node.global_position
+	_check(patrol_before.distance_to(patrol_after) > 0.5, "the faction patrol craft moves along its deterministic orbit")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "abandon intro for wanted tests")
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and patrol_node.visible, "leaving base shows the faction patrol craft in flight")
+	var post: Dictionary = (game.get("patrol_posts") as Array)[0]
+	game.set("cargo", {"light_arms": 1})
+	game.set("credits", 1000)
+	var rep_before: float = float((game.get("reputation") as Dictionary)["ofa"])
+	game.call("_run_checkpoint_scan", post)
+	_check(int((game.get("wanted") as Dictionary).get("ofa", 0)) == 1 and int(game.get("credits")) == 850 and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_before - 0.08), "contraband seizure seizes goods, fines 15% and raises OFA wanted to Lv.1")
+	game.set("cargo", {})
+	var rep_wanted_before: float = float((game.get("reputation") as Dictionary)["ofa"])
+	game.call("_run_checkpoint_scan", post)
+	_check(String(game.get("last_scan_result")) == "wanted:ofa" and int(game.get("credits")) == 680 and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_wanted_before - 0.06) and int((game.get("wanted") as Dictionary).get("ofa", 0)) == 1, "wanted Lv.1 scan with no contraband fines 20% credits and -0.06 rep without increasing level")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.set("credits", 5000)
+	rep_before = float((game.get("reputation") as Dictionary)["ofa"])
+	_check(bool(game.call("base_clear_wanted")) and int((game.get("wanted") as Dictionary).get("ofa", 0)) == 0 and int(game.get("credits")) == 4450 and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_before + 0.03), "base clearance pays 550 CR for Lv.1, clears OFA wanted and adds +0.03 reputation")
+	_check(not bool(game.call("base_clear_wanted")) and int(game.get("credits")) == 4450, "clearing when no local wanted is refused without charge")
+	game.set("wanted", {"ofa": 2, "helios": 0, "frontier": 0})
+	game.set("credits", 5000)
+	var base_menu: BaseMenu = game.get("base_menu")
+	base_menu._set_tab("bar")
+	await process_frame
+	base_menu._on_clear_wanted()
+	_check(int((game.get("wanted") as Dictionary).get("ofa", 0)) == 0 and int(game.get("credits")) == 4200 and base_menu._status.text.contains("撤销本地通缉"), "bar wanted clearance button pays 800 CR for Lv.2 and clears the warrant with status text")
+	game.set("wanted", {"ofa": 2, "helios": 0, "frontier": 0})
+	game.call("leave_base")
+	await physics_frame
+	game.set("_encounter_timer", 0.05)
+	for i: int in 4:
+		await physics_frame
+	_check(_active_raider_slots(game) == [0, 1] and (game.get("enemies")[0] as RaiderShip).is_wanted_hunter and (game.get("enemies")[1] as RaiderShip).is_wanted_hunter, "free-flight timer at OFA wanted Lv.2 spawns two wanted hunter craft instead of ordinary pirates")
+	var hunter0: RaiderShip = game.get("enemies")[0]
+	_check(String(hunter0.display_name).contains("OFA") and String(hunter0.display_name).contains("巡逻艇") and String(hunter0.callsign).begins_with("OFA-PATROL") and _near(hunter0.max_hull, 216.0, 0.01), "Lv.2 hunters are named OFA patrol craft with scaled 216 hull")
+	rep_before = float((game.get("reputation") as Dictionary)["ofa"])
+	hunter0.take_damage(9999.0, player.global_position)
+	await physics_frame
+	_check(int((game.get("wanted") as Dictionary).get("ofa", 0)) == 3 and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_before - 0.06), "destroying a wanted hunter escalates OFA wanted 2→3 and costs 0.06 reputation")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.set("wanted", {"ofa": 4, "helios": 1, "frontier": 0})
+	var temp_path: String = "user://starfall_test_wanted_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes wanted levels")
+	game.set("wanted", {"ofa": 0, "helios": 0, "frontier": 0})
+	_check(bool(game.call("_load_career")) and (game.get("wanted") as Dictionary) == {"ofa": 4, "helios": 1, "frontier": 0}, "load restores exact per-faction wanted levels")
 	game.save_enabled = false
 	if FileAccess.file_exists(temp_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))

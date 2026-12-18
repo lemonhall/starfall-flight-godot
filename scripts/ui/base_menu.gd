@@ -322,6 +322,26 @@ func _render_bar(sid: String) -> void:
 	_content.add_child(_label(String(game.call("get_market_headline", sid)), 13, CYAN, false, true))
 	if not String(game.last_market_event).is_empty():
 		_content.add_child(_label("银河快讯 // " + String(game.last_market_event), 12, Color("#b58cff"), false, true))
+	var wanted_status: Dictionary = game.call("get_wanted_status")
+	var wanted_map: Dictionary = wanted_status.get("wanted", {})
+	var any_wanted: bool = bool(wanted_status.get("any_wanted", false))
+	_content.add_child(_label("通缉档案 // OFA %d/5  ·  HELIOS %d/5  ·  FRONTIER %d/5%s" % [
+		int(wanted_map.get("ofa", 0)), int(wanted_map.get("helios", 0)), int(wanted_map.get("frontier", 0)),
+		"  ·  高等级通缉会召来巡逻艇" if any_wanted else "  ·  无通缉",
+	], 12, AMBER if any_wanted else MUTED, false, true))
+	var local_issuer: String = String(CareerCatalog.STATIONS.get(sid, {}).get("issuer", "ofa"))
+	var local_wanted: int = int(wanted_map.get(local_issuer, 0))
+	if local_wanted > 0:
+		var wanted_row := _row()
+		var wanted_label := _label("本地 %s 通缉 Lv.%d：缴纳罚金 %s CR 可撤销（声望 +0.03）" % [
+			CareerCatalog.faction_name(local_issuer), local_wanted, _format_number(CareerCatalog.wanted_clear_cost(local_wanted)),
+		], 13, AMBER, true)
+		wanted_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wanted_row.add_child(wanted_label)
+		var clear_wanted_button := _button("缴纳罚金 · 撤销通缉", false, 190.0, 34.0, 14)
+		clear_wanted_button.pressed.connect(_on_clear_wanted)
+		wanted_row.add_child(clear_wanted_button)
+		_content.add_child(wanted_row)
 	var campaign: Dictionary = game.call("get_campaign_status")
 	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
 	if bool(campaign.get("completed", false)):
@@ -781,6 +801,14 @@ func _on_accept_endgame() -> void:
 	if not bool(status.get("available_here", false)) or not bool(game.call("accept_mission", status.get("mission", {}))):
 		_say("无法开始终局行动：需完成主线、在天顶塔城且当前没有其他合同。", AMBER)
 		refresh()
+
+
+func _on_clear_wanted() -> void:
+	if bool(game.call("base_clear_wanted")):
+		_say("已缴纳罚金并撤销本地通缉；签发方声望 +0.03。", GREEN)
+	else:
+		_say("无法撤销通缉：本地没有通缉、信用点不足或不在基地。", AMBER)
+	refresh()
 
 
 func _supply_held(supply_id: String) -> int:

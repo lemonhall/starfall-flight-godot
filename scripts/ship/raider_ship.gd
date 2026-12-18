@@ -12,6 +12,10 @@ var player: PlayerShip
 var asteroid_field: AsteroidField
 var display_name: String = "掠夺者"
 var callsign: String = "RDR-01"
+var base_display_name: String = ""
+var base_callsign: String = ""
+var is_wanted_hunter: bool = false
+var patrol_faction: String = ""
 var is_ace: bool = false
 var alive: bool = true
 var active: bool = false
@@ -131,6 +135,8 @@ func configure_raider(index: int, ace: bool) -> void:
 	base_bolt_damage = bolt_damage
 	base_max_speed = max_speed
 	base_fire_interval = fire_interval
+	base_display_name = display_name
+	base_callsign = callsign
 	bolt_shield_damage = bolt_damage * 1.1
 	hull = max_hull
 	shield = max_shield
@@ -167,6 +173,11 @@ func reset_raider(
 	alive = true
 	visible = true
 	active = false
+	is_wanted_hunter = false
+	patrol_faction = ""
+	if not base_display_name.is_empty():
+		display_name = base_display_name
+		callsign = base_callsign
 	_passive = false
 	_burst_left = 0
 	_fire_cooldown = 1.5 + 0.37 * float(slot_index)

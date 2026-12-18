@@ -35,6 +35,9 @@ const MARKET_ELASTICITY: float = 0.22
 const CHECKPOINT_COOLDOWN: float = 18.0
 const CHECKPOINT_FINE_RATE: float = 0.15
 const CHECKPOINT_REP_PENALTY: float = 0.08
+const WANTED_SCAN_FINE_RATE: float = 0.20
+const WANTED_SCAN_REP_PENALTY: float = 0.06
+const FACTION_PATROL_SCAN_RADIUS: float = 260.0
 const FREE_PATROL_INTERVAL: float = 40.0
 const MARKET_EVENT_INTERVAL: int = 4
 const TURRET_RANGE_SCALE: float = 1.1
@@ -59,6 +62,8 @@ var _checkpoint_cooldown: float = 0.0
 var _encounter_timer: float = FREE_PATROL_INTERVAL
 var last_market_event: String = ""
 var last_scan_result: String = ""
+var wanted: Dictionary = {"ofa": 0, "helios": 0, "frontier": 0}
+var faction_patrols: Array[Dictionary] = []
 var current_system_id: String = "kepler"
 var _loaded_system_id: String = ""
 var travel_route: Array[String] = []
@@ -295,10 +300,15 @@ func _load_system_nodes(system_id: String) -> void:
 		var old_post_node: Node = old_post.get("node")
 		if old_post_node is Node and is_instance_valid(old_post_node):
 			(old_post_node as Node).queue_free()
+	for old_patrol_ship: Dictionary in faction_patrols:
+		var old_patrol_node: Node = old_patrol_ship.get("node")
+		if old_patrol_node is Node and is_instance_valid(old_patrol_node):
+			(old_patrol_node as Node).queue_free()
 	stations.clear()
 	gates.clear()
 	trade_lanes.clear()
 	patrol_posts.clear()
+	faction_patrols.clear()
 	_lane_boost_was_active = false
 	_checkpoint_cooldown = 0.0
 	_encounter_timer = FREE_PATROL_INTERVAL
@@ -353,6 +363,25 @@ func _load_system_nodes(system_id: String) -> void:
 			"node": post, "position": post_spec["position"], "radius": float(post_spec["radius"]),
 			"faction": post.faction, "title": String(post_spec["title"]), "id": String(post_spec["id"]),
 		})
+	var patrol_system_index: int = maxi(0, UniverseCatalog.SYSTEM_ORDER.find(system_id))
+	var patrol_spec: Dictionary = UniverseCatalog.SYSTEMS.get(system_id, {})
+	var patrol_faction: String = String(patrol_spec.get("faction", "ofa"))
+	var patrol_ship := FactionPatrol.new()
+	patrol_ship.name = "FactionPatrolCraft"
+	patrol_ship.faction_id = patrol_faction
+	patrol_ship.accent_color = Color("#ffb454") if patrol_faction == "ofa" else (Color("#8af7c7") if patrol_faction == "helios" else Color("#ff9be0"))
+	add_child(patrol_ship)
+	var patrol_center_angle: float = 0.7 + float(patrol_system_index) * 0.57
+	faction_patrols.append({
+		"node": patrol_ship, "faction": patrol_faction,
+		"title": "%s 机动巡逻艇" % CareerCatalog.faction_name(patrol_faction),
+		"center": Vector3(cos(patrol_center_angle) * 540.0, 132.0 + float(patrol_system_index % 3) * 22.0, sin(patrol_center_angle) * 540.0),
+		"orbit_radius": 150.0 + float(patrol_system_index % 3) * 28.0,
+		"orbit_speed": 0.24 + float(patrol_system_index % 3) * 0.025,
+		"phase": 0.6 + float(patrol_system_index) * 0.9,
+		"radius": FACTION_PATROL_SCAN_RADIUS,
+	})
+	_update_faction_patrols(0.0)
 
 
 func _ensure_system(system_id: String) -> void:
@@ -371,6 +400,10 @@ func _set_trade_lanes_visible(shown: bool) -> void:
 		var post_node: Node = post.get("node")
 		if post_node is Node3D and is_instance_valid(post_node):
 			(post_node as Node3D).visible = shown
+	for patrol_ship: Dictionary in faction_patrols:
+		var patrol_node: Node = patrol_ship.get("node")
+		if patrol_node is Node3D and is_instance_valid(patrol_node):
+			(patrol_node as Node3D).visible = shown
 
 
 func _apply_system_visuals(system_id: String) -> void:
@@ -509,6 +542,7 @@ func start_new_career(_from_title: bool = false) -> void:
 	endgame_tier = 1
 	endgame_best_tier = 0
 	endgame_clears = 0
+	wanted = {"ofa": 0, "helios": 0, "frontier": 0}
 	last_station_id = "kepler7"
 	docked_station_id = ""
 	nav_station_id = "kepler7"
@@ -762,24 +796,116 @@ func _update_trade_lane_assist(_delta: float) -> void:
 func _update_checkpoint_scans(delta: float) -> void:
 	if _checkpoint_cooldown > 0.0:
 		_checkpoint_cooldown = maxf(0.0, _checkpoint_cooldown - delta)
-	if _checkpoint_cooldown > 0.0 or player == null or not player.alive or cargo.is_empty():
+	if _checkpoint_cooldown > 0.0 or player == null or not player.alive:
 		return
 	for post: Dictionary in patrol_posts:
-		if player.global_position.distance_to(post.position) <= float(post.radius):
+		var post_faction: String = String(post.get("faction", "ofa"))
+		if player.global_position.distance_to(post.position) <= float(post.radius) and (not cargo.is_empty() or int(wanted.get(post_faction, 0)) > 0):
 			_run_checkpoint_scan(post)
+			_checkpoint_cooldown = CHECKPOINT_COOLDOWN
+			return
+	for patrol_ship: Dictionary in faction_patrols:
+		var patrol_node: Node = patrol_ship.get("node")
+		if not patrol_node is Node3D or not is_instance_valid(patrol_node):
+			continue
+		var patrol_faction: String = String(patrol_ship.get("faction", "ofa"))
+		if player.global_position.distance_to((patrol_node as Node3D).global_position) <= float(patrol_ship.get("radius", FACTION_PATROL_SCAN_RADIUS)) and (not cargo.is_empty() or int(wanted.get(patrol_faction, 0)) > 0):
+			_run_checkpoint_scan(patrol_ship)
 			_checkpoint_cooldown = CHECKPOINT_COOLDOWN
 			return
 
 
+func _update_faction_patrols(delta: float) -> void:
+	for patrol_ship: Dictionary in faction_patrols:
+		var patrol_node: Node = patrol_ship.get("node")
+		if not patrol_node is Node3D or not is_instance_valid(patrol_node):
+			continue
+		var orbit_radius: float = float(patrol_ship.get("orbit_radius", 150.0))
+		var orbit_speed: float = float(patrol_ship.get("orbit_speed", 0.24))
+		var phase_value: float = float(patrol_ship.get("phase", 0.0)) + orbit_speed * delta
+		patrol_ship["phase"] = phase_value
+		var center_point: Vector3 = patrol_ship.get("center", Vector3.ZERO)
+		var next_phase: float = phase_value + 0.05
+		var point_now: Vector3 = center_point + Vector3(cos(phase_value) * orbit_radius, sin(phase_value * 2.0) * 26.0, sin(phase_value) * orbit_radius)
+		var point_next: Vector3 = center_point + Vector3(cos(next_phase) * orbit_radius, sin(next_phase * 2.0) * 26.0, sin(next_phase) * orbit_radius)
+		(patrol_node as Node3D).global_position = point_now
+		if point_now.distance_to(point_next) > 0.001:
+			(patrol_node as Node3D).look_at(point_next, Vector3.UP)
+
+
+func _highest_wanted_faction(min_level: int) -> String:
+	var best_faction: String = ""
+	var best_level: int = min_level - 1
+	for faction: String in ["ofa", "helios", "frontier"]:
+		var level: int = int(wanted.get(faction, 0))
+		if level > best_level:
+			best_faction = faction
+			best_level = level
+	return best_faction
+
+
+func _add_wanted(faction: String, amount: int = 1) -> int:
+	if not wanted.has(faction):
+		return 0
+	var next_level: int = clampi(int(wanted.get(faction, 0)) + amount, 0, CareerCatalog.WANTED_MAX_LEVEL)
+	wanted[faction] = next_level
+	return next_level
+
+
+func get_wanted_status() -> Dictionary:
+	var local_faction: String = String(UniverseCatalog.SYSTEMS.get(current_system_id, {}).get("faction", "ofa"))
+	var local_level: int = int(wanted.get(local_faction, 0))
+	var any_wanted: bool = local_level > 0
+	for faction: String in ["ofa", "helios", "frontier"]:
+		if int(wanted.get(faction, 0)) > 0:
+			any_wanted = true
+	return {
+		"wanted": wanted.duplicate(true), "local_faction": local_faction,
+		"local_title": CareerCatalog.faction_name(local_faction), "local_level": local_level,
+		"any_wanted": any_wanted, "max_level": CareerCatalog.WANTED_MAX_LEVEL,
+	}
+
+
+func base_clear_wanted() -> bool:
+	if state != "docked":
+		return false
+	var issuer: String = String(CareerCatalog.STATIONS.get(docked_station_id, {}).get("issuer", "ofa"))
+	var level: int = int(wanted.get(issuer, 0))
+	if level <= 0:
+		return false
+	var cost: int = CareerCatalog.wanted_clear_cost(level)
+	if credits < cost:
+		return false
+	credits -= cost
+	wanted[issuer] = 0
+	_adjust_reputation(issuer, 0.03)
+	save_career()
+	return true
+
+
 func _run_checkpoint_scan(post: Dictionary) -> void:
 	var faction: String = String(post.get("faction", "ofa"))
+	var source_title: String = String(post.get("title", CareerCatalog.faction_name(faction)))
 	var seized: Array[String] = []
 	for item_id: String in cargo.keys():
 		if CareerCatalog.is_contraband(faction, item_id):
 			seized.append(item_id)
 	if seized.is_empty():
+		var wanted_level: int = int(wanted.get(faction, 0))
+		if wanted_level > 0:
+			var wanted_fine: int = mini(credits, int(round(float(credits) * WANTED_SCAN_FINE_RATE)))
+			credits -= wanted_fine
+			_adjust_reputation(faction, -WANTED_SCAN_REP_PENALTY)
+			last_scan_result = "wanted:" + faction
+			_add_notice("通缉确认  //  %s：罚款 %d CR · 声望 −%.2f · 通缉 Lv.%d（基地缴罚金撤销）" % [
+				source_title, wanted_fine, WANTED_SCAN_REP_PENALTY, wanted_level,
+			], COLOR_RED, 4.4)
+			if audio != null:
+				audio.play("ui", 0.55, -5.0)
+			save_career()
+			return
 		last_scan_result = "clean"
-		_add_notice("巡查扫描  //  %s：货物合规 · 放行" % CareerCatalog.faction_name(faction), COLOR_CYAN, 3.0)
+		_add_notice("巡查扫描  //  %s：货物合规 · 放行" % source_title, COLOR_CYAN, 3.0)
 		if audio != null:
 			audio.play("ui", 1.0, -9.0)
 		return
@@ -790,10 +916,11 @@ func _run_checkpoint_scan(post: Dictionary) -> void:
 	var fine: int = mini(credits, int(round(float(credits) * CHECKPOINT_FINE_RATE)))
 	credits -= fine
 	_adjust_reputation(faction, -CHECKPOINT_REP_PENALTY)
+	var new_wanted_level: int = _add_wanted(faction, 1)
 	last_scan_result = "seized:" + ",".join(PackedStringArray(seized))
-	_add_notice("巡查扫描  //  %s：查获违禁品 %s · 罚款 %d CR · 声望 −%.2f" % [
-		CareerCatalog.faction_name(faction), ", ".join(PackedStringArray(seized_names)), fine, CHECKPOINT_REP_PENALTY,
-	], COLOR_RED, 4.5)
+	_add_notice("巡查扫描  //  %s：查获违禁品 %s · 罚款 %d CR · 声望 −%.2f · 通缉 +1 → Lv.%d" % [
+		source_title, ", ".join(PackedStringArray(seized_names)), fine, CHECKPOINT_REP_PENALTY, new_wanted_level,
+	], COLOR_RED, 4.6)
 	if audio != null:
 		audio.play("ui", 0.55, -5.0)
 	save_career()
@@ -813,7 +940,11 @@ func _update_free_patrol_encounter(delta: float) -> void:
 		return
 	_encounter_timer -= delta
 	if _encounter_timer <= 0.0:
-		_spawn_free_patrol()
+		var hunter_faction: String = _highest_wanted_faction(2)
+		if not hunter_faction.is_empty():
+			_spawn_wanted_patrol(hunter_faction, int(wanted.get(hunter_faction, 2)))
+		else:
+			_spawn_free_patrol()
 		_encounter_timer = FREE_PATROL_INTERVAL
 
 
@@ -825,12 +956,37 @@ func _spawn_free_patrol() -> void:
 		var side_sign: float = -1.0 if index == 0 else 1.0
 		var spawn_position: Vector3 = player.global_position + forward * (245.0 + float(index) * 38.0) + right * (side_sign * 58.0) + Vector3(0.0, 18.0 + float(index) * 22.0, 0.0)
 		raider.reset_raider(spawn_position, player, asteroid_field, index, 0.4 + float(index) * 1.7)
+		raider.set_endgame_tier(0)
 		raider.set_active(true)
 		raider._fire_cooldown = 1.3 + float(index) * 0.7
 	_select_best_target()
 	_add_notice("自由航行遭遇  //  掠夺者巡逻队 2 机接近", COLOR_AMBER, 3.8)
 	if audio != null:
 		audio.play("ui", 0.75, -7.0)
+
+
+func _spawn_wanted_patrol(faction: String, level: int) -> void:
+	var forward: Vector3 = player.get_forward()
+	var right: Vector3 = player.global_basis.x.normalized()
+	var faction_short: String = String(CareerCatalog.FACTIONS.get(faction, {}).get("short", faction.to_upper()))
+	for index: int in 2:
+		var raider: RaiderShip = enemies[index]
+		var side_sign: float = -1.0 if index == 0 else 1.0
+		var spawn_position: Vector3 = player.global_position + forward * (250.0 + float(index) * 36.0) + right * (side_sign * 56.0) + Vector3(0.0, 18.0 + float(index) * 20.0, 0.0)
+		raider.reset_raider(spawn_position, player, asteroid_field, index, 0.5 + float(index) * 1.6)
+		raider.set_endgame_tier(clampi(level, 1, CareerCatalog.WANTED_MAX_LEVEL))
+		raider.is_wanted_hunter = true
+		raider.patrol_faction = faction
+		raider.display_name = "%s 巡逻艇" % CareerCatalog.faction_name(faction)
+		raider.callsign = "%s-PATROL-%02d" % [faction_short, index + 1]
+		raider.set_active(true)
+		raider._fire_cooldown = 1.3 + float(index) * 0.7
+	_select_best_target()
+	_add_notice("通缉巡逻  //  %s巡逻艇 2 机接近 · 通缉 Lv.%d · 交火将提升通缉" % [
+		CareerCatalog.faction_name(faction), clampi(level, 1, CareerCatalog.WANTED_MAX_LEVEL),
+	], COLOR_RED, 3.9)
+	if audio != null:
+		audio.play("ui", 0.7, -7.0)
 
 
 func get_station_by_id(station_id: String) -> RelayStation:
@@ -2138,6 +2294,7 @@ func save_career() -> bool:
 		"endgame_tier": endgame_tier,
 		"endgame_best_tier": endgame_best_tier,
 		"endgame_clears": endgame_clears,
+		"wanted": wanted.duplicate(),
 		"last_station_id": last_station_id,
 		"current_system_id": current_system_id,
 		"active_mission": active_mission.duplicate(true) if not active_mission.is_empty() else {},
@@ -2236,6 +2393,11 @@ func _load_career() -> bool:
 	endgame_best_tier = clampi(int(data.get("endgame_best_tier", 0)), 0, CareerCatalog.ENDGAME_MAX_TIER)
 	endgame_clears = maxi(0, int(data.get("endgame_clears", 0)))
 	endgame_tier = clampi(int(data.get("endgame_tier", 1)), 1, mini(CareerCatalog.ENDGAME_MAX_TIER, maxi(1, endgame_best_tier + 1)))
+	wanted = {"ofa": 0, "helios": 0, "frontier": 0}
+	var saved_wanted: Variant = data.get("wanted", {})
+	if saved_wanted is Dictionary:
+		for faction: String in ["ofa", "helios", "frontier"]:
+			wanted[faction] = clampi(int((saved_wanted as Dictionary).get(faction, 0)), 0, CareerCatalog.WANTED_MAX_LEVEL)
 	last_station_id = String(data.get("last_station_id", "kepler7"))
 	if not CareerCatalog.STATIONS.has(last_station_id):
 		last_station_id = "kepler7"
@@ -2393,6 +2555,7 @@ func _physics_process(delta: float) -> void:
 	_energy_notice_cooldown = maxf(0.0, _energy_notice_cooldown - delta)
 	_update_trade_lane_assist(delta)
 	_update_mission_runtime(delta)
+	_update_faction_patrols(delta)
 	_update_checkpoint_scans(delta)
 	_update_free_patrol_encounter(delta)
 	_update_turrets(delta)
@@ -3156,9 +3319,18 @@ func _on_raider_destroyed(raider: RaiderShip) -> void:
 		mission["progress"] = next_progress
 		active_mission = mission
 		kills = next_progress
-	_adjust_reputation("raiders", -0.025)
-	_adjust_reputation("ofa", 0.005)
-	_adjust_reputation("helios", 0.003)
+	if raider.is_wanted_hunter:
+		var hunter_faction: String = String(raider.patrol_faction)
+		_adjust_reputation(hunter_faction, -0.06)
+		_adjust_reputation("raiders", 0.02)
+		var escalated_level: int = _add_wanted(hunter_faction, 1)
+		_add_notice("击毁执法巡逻  //  %s 声望 −0.06 · 通缉 +1 → Lv.%d" % [
+			CareerCatalog.faction_name(hunter_faction), escalated_level,
+		], COLOR_RED, 3.8)
+	else:
+		_adjust_reputation("raiders", -0.025)
+		_adjust_reputation("ofa", 0.005)
+		_adjust_reputation("helios", 0.003)
 	_spawn_explosion(raider.global_position, 2.0 if raider.is_ace else 1.15)
 	var dropped_item: String = ""
 	var dropped_qty: int = 1
@@ -3650,6 +3822,31 @@ func _run_capture() -> void:
 			await _wait_process_frames(10)
 			base_menu._scroll.scroll_vertical = 600
 			await _wait_process_frames(14)
+		"wanted":
+			start_game(false)
+			await _wait_physics_frames(6)
+			credits = 5000
+			_enter_base("kepler7")
+			await _wait_process_frames(4)
+			abandon_active_mission()
+			wanted = {"ofa": 2, "helios": 0, "frontier": 0}
+			base_menu._set_tab("bar")
+			await _wait_process_frames(14)
+		"patrol_ship":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			leave_base()
+			await _wait_physics_frames(4)
+			var patrol_craft: Node3D = faction_patrols[0]["node"]
+			player.global_transform = Transform3D(Basis.IDENTITY, patrol_craft.global_position + Vector3(0, 8, 105))
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+			player.flight.throttle = 0.0
+			camera_rig.snap()
+			await _wait_physics_frames(10)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

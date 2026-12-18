@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.10.0 当前结果：单元 + 场景 **1765 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.9舰体轮1729、v2.8终局轮1698、v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.11.0 当前结果：单元 + 场景 **1782 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.10武器Mk轮1765、v2.9舰体轮1729、v2.8终局轮1698、v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -242,3 +242,15 @@
 - BaseMenu._render_equipment: 商店显示Mk+缩放数值+购买+卖回1门（无库存disabled）；新武器调校区I–X每家族当前Mk/下一档费用/缩放数值/强化按钮（MkX disabled）；已装硬点/炮塔标题/数值按Mk；回调`_on_sell_weapon/_on_upgrade_weapon`中文status+refresh；capture grades（买Tachyon库存1、光子强化2次到MkIII、滚动600）。
 - 验收：纯/weapon_spec边界缩放/费用/卖回价；runtime `_test_weapon_grades_and_sellback`完整（见README/文档）；1765断言0失败；bot仍3/3/2900CR/136/115/84.6%/37.5s（MkI基线）；27张1440x900窗口图（新增grades.png+26重拍）；本地exe冒烟`--capture-mode=grades`；exe不上传/无release，tag v2.10.0。
 - 下一轮（10/12）：活世界派系力度（移动巡逻/通缉/贿赂解除/商船护航）；第11轮补导弹硬点/炮塔专属/独立船模细化或平衡；第12轮总复盘/最终验收/文档收束。
+
+## 通缉/机动派系巡逻艇/缴罚金（v2.11.0）
+
+完整规则/实现/验收见 [wanted-patrols-design.md](wanted-patrols-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- CareerCatalog WANTED_MAX_LEVEL5/WANTED_COST_BASE300/WANTED_COST_PER_LEVEL250/wanted_clear_cost(level)=300+250*clamp(level,1,5)。新 scripts/world/faction_patrol.gd class FactionPatrol Node3D：Swift模型缩.78 +派系色OmniLight；Game移动/朝向。
+- Game wanted三派系0/5/faction_patrols；start_new_career归零；save/load wanted clamp，缺省0。_load_system_nodes生成每域1艘FactionPatrol（center半径540m，orbit150–206m，speed.24–.29，phase .6+idx*.9，radius260，标题派系名机动巡逻艇），清旧/隐藏显示同其他地标；_update_faction_patrols(delta) physics绕轨道；HudView标记派系色菱形/环/短名巡逻艇距离。
+- _update_checkpoint_scans：静态post后移动艇；进圈且(cargo非空 OR local wanted>0)才扫描、冷却18s；_run_checkpoint_scan用post.title：有禁品→旧没收/15%罚款/-.08 + _add_wanted(faction,1)/通知含通缉Lv；无禁品且wanted>0→20%信用罚款/-.06声望/last_scan_result wanted:<faction>/save；无禁品无wanted→clean。WANTED_SCAN_FINE_RATE.20/WANTED_SCAN_REP_PENALTY.06/FACTION_PATROL_SCAN_RADIUS260。get_wanted_status/_add_wanted/_highest_wanted_faction/base_clear_wanted（docked、issuer wanted>0、cost、credits、清wanted[issuer]、rep+.03、save）。
+- _update_free_patrol_encounter计时到→最高wanted≥2时_spawn_wanted_patrol(faction,level)否则_spawn_free_patrol；普通spawn reset后set_endgame_tier(0)。通缉猎人spawn2机，reset后set_endgame_tier(level)、is_wanted_hunter=true、patrol_faction、display_name“<派系> 巡逻艇”、callsign“<SHORT>-PATROL-01/02”、active/fire cooldown；红色通知。RaiderShip新增base_display_name/base_callsign/is_wanted_hunter/patrol_faction并在configure保存base/reset恢复；_on_raider_destroyed branch hunter→adjust(faction,-.06)/raiders+.02/_add_wanted(faction,1)/红通知；普通→原三国声望调整不变。
+- BaseMenu._render_bar通缉档案行/本地通缉缴罚金行+按钮; `_on_clear_wanted` status/refresh；capture wanted(Kepler bar credits5000+ofa2)、patrol_ship(离港把玩家置于faction_patrols[0]前方105m展示移动艇)；
+- 测试：纯wanted_clear_cost；旧活世界scan test适配（确认查获通缉1→清零→clean）；新`_test_wanted_patrols`全流程（见README/文档）；1782断言0失败；bot仍3/3/2900CR/136/115/84.6%/37.5s；29张1440x900窗口图（新增wanted/patrol_ship+27重拍）；本地exe冒烟`--capture-mode=wanted`；exe不上传/无release，tag v2.11.0。
+- 下一轮（11/12）：导弹硬点/逐弹种挂载或炮塔专属型号/平衡QA等聚焦收尾；第12轮全量总复盘/最终验收/文档收束。
