@@ -2,7 +2,7 @@
 
 状态：v1.1，2026-12-18，已实现并验收。实现范围：基地服务、商品贸易、装备升级、换船、多类随机任务、声望、消耗品补给、货物/牵引、双基地航行、自动存档与死亡回港。战斗规则与飞控数值冻结在 `v1.1.0`（可在基地通过装备/换船提高耐久与容量，但不改命中、盾型倍率、武器基础表或飞控）。
 
-> v2.0 更新：本页的“2基地/6商品/3船/三派系”记录是 v1.2 生涯轮的验收存档。v2.0 已扩为 8星域/32基地/24商品/21船/4派系，新增星图与跳跃门；旧基地的6商品价、升级和任务机制保持。v2.1加巡航与贸易航道，v2.2加动态库存/价格，v2.3加3种新任务与原创三幕主线；全量断言为 1168 项。当前数量与差异见 [galaxy-design.md](galaxy-design.md)、[travel-design.md](travel-design.md)、[economy-design.md](economy-design.md)、[missions-design.md](missions-design.md)。
+> v2.0 更新：本页的“2基地/6商品/3船/三派系”记录是 v1.2 生涯轮的验收存档。v2.0 已扩为 8星域/32基地/24商品/21船/4派系，新增星图与跳跃门；旧基地的6商品价、升级和任务机制保持。v2.1加巡航/贸易航道，v2.2加动态库存/价格，v2.3加3种新任务与原创三幕主线，v2.4加巡查扫描/违禁品/自由巡逻/供给事件；全量断言1194项。当前数量与差异见 [galaxy-design.md](galaxy-design.md)、[travel-design.md](travel-design.md)、[economy-design.md](economy-design.md)、[missions-design.md](missions-design.md)、[living-universe-design.md](living-universe-design.md)。
 
 ## 1. 《Freelancer》除缠斗外还有什么
 

@@ -319,6 +319,8 @@ func _row() -> HBoxContainer:
 func _render_bar(sid: String) -> void:
 	_section("酒吧与任务板", "JOB BOARD  //  完成签发基地的合同可获得信用点与声望")
 	_content.add_child(_label(String(game.call("get_market_headline", sid)), 13, CYAN, false, true))
+	if not String(game.last_market_event).is_empty():
+		_content.add_child(_label("银河快讯 // " + String(game.last_market_event), 12, Color("#b58cff"), false, true))
 	var campaign: Dictionary = game.call("get_campaign_status")
 	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
 	if bool(campaign.get("completed", false)):
@@ -412,7 +414,7 @@ func _on_bribe() -> void:
 
 
 func _render_trade(sid: String) -> void:
-	_section("商品交易", "COMMODITY TRADER  //  %d 种本地货 · 市场周期 #%d；买卖会推动库存与报价，跃迁/交付合同后逐步回归" % [CareerCatalog.market_items(sid).size(), int(game.market_ticks)])
+	_section("商品交易", "COMMODITY TRADER  //  %d 种本地货 · 市场周期 #%d；买卖推动库存/报价，跃迁或交付后回补；[禁运]品会被巡查哨扫描" % [CareerCatalog.market_items(sid).size(), int(game.market_ticks)])
 	var header := _row()
 	for text_width: Array in [["商品", 240.0], ["动态报价 / 库存", 200.0], ["持有", 60.0]]:
 		var h := _label(String(text_width[0]), 12, MUTED, false, true)
@@ -424,7 +426,8 @@ func _render_trade(sid: String) -> void:
 		var row := _row()
 		var name_box := VBoxContainer.new()
 		name_box.custom_minimum_size = Vector2(240.0, 0.0)
-		name_box.add_child(_label("%s  ·  %s  /  %s" % [String(spec["name"]), String(spec["code"]), String(spec.get("category", "商品"))], 15, WHITE, true))
+		var banned: bool = CareerCatalog.is_contraband(String(CareerCatalog.STATIONS[sid]["issuer"]), item_id)
+		name_box.add_child(_label("%s  ·  %s  /  %s%s" % [String(spec["name"]), String(spec["code"]), String(spec.get("category", "商品")), "  [禁运]" if banned else ""], 15, RED if banned else WHITE, true))
 		name_box.add_child(_label(String(spec["description"]), 12, MUTED))
 		row.add_child(name_box)
 		var price: Array = game.call("get_market_quote", sid, item_id)

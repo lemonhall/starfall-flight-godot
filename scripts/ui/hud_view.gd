@@ -159,6 +159,7 @@ func _draw_hud(show_transit_prompt: bool = true) -> void:
 	_draw_throttle(player, w, h)
 	_draw_station_marker(player, w, h)
 	_draw_gate_markers(player, w, h)
+	_draw_patrol_markers(player, w, h)
 	if show_transit_prompt:
 		_draw_dock_prompt(player, w, h)
 
@@ -687,6 +688,25 @@ func _draw_gate_markers(player: PlayerShip, w: float, h: float) -> void:
 		if selected:
 			_text(Vector2(point.x - 130.0, point.y - 22.0), "跃迁门 → " + CareerCatalog.system_title(target_system), 12, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 260.0, true)
 			_text(Vector2(point.x - 80.0, point.y + 27.0), "%03d m" % int(roundf(distance)), 12, WHITE, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 160.0, true)
+
+
+func _draw_patrol_markers(player: PlayerShip, w: float, h: float) -> void:
+	var camera: Camera3D = player.camera
+	for post: Dictionary in game.patrol_posts:
+		var post_position: Vector3 = post.position
+		var distance: float = player.global_position.distance_to(post_position)
+		if distance > 1500.0:
+			continue
+		var accent: Color = Color("#ffb454") if String(post.faction) == "ofa" else (Color("#8af7c7") if String(post.faction) == "helios" else Color("#ff9be0"))
+		var color: Color = Color(accent, 0.86 if distance <= float(post.radius) else 0.62)
+		if camera.is_position_behind(post_position):
+			continue
+		var point: Vector2 = camera.unproject_position(post_position)
+		if point.x < 30.0 or point.x > w - 30.0 or point.y < 150.0 or point.y > h - 145.0:
+			continue
+		_draw_diamond(point, 6.0, color, false)
+		draw_arc(point, 11.0, 0.0, TAU, 12, Color(color, 0.5), 1.0, true)
+		_text(Vector2(point.x - 95.0, point.y - 23.0), "巡查哨 · %03dm" % int(roundf(distance)), 11, color, font_mono, HORIZONTAL_ALIGNMENT_CENTER, 190.0, true)
 
 
 func career_station_title(station_id: String) -> String:

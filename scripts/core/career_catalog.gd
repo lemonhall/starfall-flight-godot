@@ -21,6 +21,12 @@ const FACTIONS: Dictionary = {
 	"raiders": {"name": "碎石带掠夺者", "short": "RAIDERS"},
 }
 const START_REPUTATION: Dictionary = {"ofa": 0.45, "helios": 0.30, "frontier": 0.10, "raiders": -0.55}
+const CONTRABAND_BY_FACTION: Dictionary = {
+	"ofa": ["counterfeit", "alien_artifacts", "light_arms"],
+	"helios": ["counterfeit", "alien_artifacts", "tobacco"],
+	"frontier": ["alien_artifacts"],
+	"raiders": [],
+}
 
 const SHIP_ORDER: Array[String] = [
 	"kestrel", "swift", "talon", "peregrine", "mule", "warden", "clydesdale",
@@ -405,6 +411,14 @@ static func base_kind_text(station_id: String) -> String:
 
 static func faction_name(faction_id: String) -> String:
 	return String(FACTIONS.get(faction_id, {}).get("name", faction_id))
+
+
+static func contraband_list(faction_id: String) -> Array:
+	return CONTRABAND_BY_FACTION.get(faction_id, [])
+
+
+static func is_contraband(faction_id: String, item_id: String) -> bool:
+	return (CONTRABAND_BY_FACTION.get(faction_id, []) as Array).has(item_id)
 
 
 static func market_items(station_id: String) -> Array:

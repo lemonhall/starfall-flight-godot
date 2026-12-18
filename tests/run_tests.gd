@@ -202,6 +202,10 @@ func _test_career_catalog() -> void:
 	_check(CareerCatalog.make_offers("kepler7", 1)[0]["title"] != CareerCatalog.make_offers("kepler7", 0)[0]["title"], "job offers rotate with job_serial")
 	_check(CareerCatalog.starter_mission()["type"] == "clear" and int(CareerCatalog.starter_mission()["required"]) == 3 and int(CareerCatalog.starter_mission()["reward"]) == 1700, "starter contract is a 3-raider clear for 1700 CR")
 	_check(CareerCatalog.reputation_label(-0.8) == "敌对" and CareerCatalog.reputation_label(0.0) == "中立" and CareerCatalog.reputation_label(0.8) == "盟友", "reputation labels cover hostile, neutral and allied bands")
+	_check(CareerCatalog.is_contraband("ofa", "light_arms") and CareerCatalog.is_contraband("ofa", "counterfeit") and CareerCatalog.is_contraband("helios", "tobacco") and not CareerCatalog.is_contraband("frontier", "counterfeit") and CareerCatalog.is_contraband("frontier", "alien_artifacts"), "contraband rules differ by jurisdiction (OFA arms/software, Helios tobacco, Frontier only alien relics)")
+	for system_id: String in UniverseCatalog.SYSTEM_ORDER:
+		var posts: Array[Dictionary] = UniverseCatalog.patrol_posts_for_system(system_id)
+		_check(posts.size() == 1 and String(posts[0]["faction"]) == String(UniverseCatalog.SYSTEMS[system_id]["faction"]) and float(posts[0]["radius"]) == 320.0 and (posts[0]["position"] as Vector3).length() > 200.0, "%s has one faction-aligned 320m inspection checkpoint" % system_id)
 
 
 func _test_upstream_dynamics_reference() -> void:
@@ -329,6 +333,7 @@ func _test_runtime() -> void:
 	await _test_dynamic_economy(game, player)
 	await _test_new_job_shapes(game, player)
 	await _test_original_campaign(game, player)
+	await _test_living_universe(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1757,3 +1762,70 @@ func _test_original_campaign(game: Node, player: PlayerShip) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
 	game.call("_enter_base", "abyss_watch")
 	_check(bool((game.call("get_campaign_status") as Dictionary).get("completed", false)), "after loading, campaign remains complete")
+
+
+func _test_living_universe(game: Node, player: PlayerShip) -> void:
+	print("-- living universe: checkpoint scans, contraband, free patrols, market events")
+	game.call("start_game", false)
+	await physics_frame
+	_check(int((game.get("patrol_posts") as Array).size()) == 1 and String((game.get("patrol_posts") as Array)[0]["faction"]) == "ofa", "Kepler loads one OFA inspection checkpoint")
+	_check(int(game.get("market_ticks")) == 0 and String(game.get("last_market_event")).is_empty(), "new career starts with a quiet market news ticker")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "clear intro to fly freely through the checkpoint")
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and (game.get("active_mission") as Dictionary).is_empty(), "free flight is active for encounter tests")
+	var post: Dictionary = (game.get("patrol_posts") as Array)[0]
+	game.set("cargo", {"light_arms": 2, "water": 3})
+	game.set("credits", 1000)
+	var rep_before: float = float((game.get("reputation") as Dictionary)["ofa"])
+	player.global_position = post.position
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	await physics_frame
+	await physics_frame
+	_check(not (game.get("cargo") as Dictionary).has("light_arms") and int((game.get("cargo") as Dictionary).get("water", 0)) == 3, "OFA checkpoint confiscates banned light arms but leaves legal water cargo")
+	_check(int(game.get("credits")) == 850 and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_before - 0.08), "contraband scan fines 15% of credits (150) and costs 0.08 OFA reputation")
+	_check(String(game.get("last_scan_result")).begins_with("seized:") and String(game.get("last_scan_result")).contains("light_arms") and player.alive and (game.get("active_mission") as Dictionary).is_empty(), "scan result records seized light arms; pilot survives and stays in free flight")
+	game.set("_checkpoint_cooldown", 0.0)
+	game.set("cargo", {"water": 3})
+	var credits_after_scan: int = int(game.get("credits"))
+	var rep_after_scan: float = float((game.get("reputation") as Dictionary)["ofa"])
+	await physics_frame
+	await physics_frame
+	_check(String(game.get("last_scan_result")) == "clean" and int((game.get("cargo") as Dictionary).get("water", 0)) == 3 and int(game.get("credits")) == credits_after_scan and _near(float((game.get("reputation") as Dictionary)["ofa"]), rep_after_scan), "a clean checkpoint scan leaves cargo, credits and reputation untouched")
+	game.set("cargo", {})
+	game.set("_encounter_timer", 0.05)
+	for i: int in 4:
+		await physics_frame
+	_check((game.get("active_mission") as Dictionary).is_empty() and _active_raider_slots(game) == [0, 1], "an empty-contract free-flight timer triggers a two-raider pirate patrol")
+	_check(game.get("target") != null and int(game.get("kill_goal")) == 0, "the free-flight patrol is targetable without turning into a mission objective")
+
+	# Market event every fourth world tick, stored headline, and persistence.
+	game.call("start_game", false)
+	await physics_frame
+	_check(int(game.get("market_ticks")) == 0 and String(game.get("last_market_event")).is_empty(), "fresh career resets market event ticker and ticks")
+	game.call("advance_world", 4)
+	_check(int(game.get("market_ticks")) == 4 and String(game.get("last_market_event")).contains("周期 #4"), "four world ticks emit a cycle-4 supply/demand headline")
+	var changed_stock: int = 0
+	for base_id: String in CareerCatalog.STATION_ORDER:
+		for item_id: String in CareerCatalog.market_items(base_id):
+			if int(game.call("market_stock", base_id, item_id)) != 24:
+				changed_stock += 1
+	_check(changed_stock >= 1 and changed_stock <= 3, "the cycle-4 supply shock moves stock away from target on one local market")
+	var event_text: String = String(game.get("last_market_event"))
+	var saved_markets: Dictionary = (game.get("market_state") as Dictionary).duplicate(true)
+	var temp_path: String = "user://starfall_test_living_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "living-universe save is written")
+	game.call("_reset_market_state")
+	_check(int(game.get("market_ticks")) == 0 and String(game.get("last_market_event")).is_empty(), "reset clears the event news and ticker")
+	_check(bool(game.call("_load_career")) and int(game.get("market_ticks")) == 4 and String(game.get("last_market_event")) == event_text, "load restores market cycle 4 and the supply event headline")
+	_check((game.get("market_state") as Dictionary) == saved_markets, "load restores the exact post-event stock map")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))

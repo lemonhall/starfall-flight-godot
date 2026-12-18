@@ -32,6 +32,11 @@ const LANE_ACCELERATION: float = 230.0
 const MARKET_TARGET_STOCK: int = 24
 const MARKET_MAX_STOCK: int = 72
 const MARKET_ELASTICITY: float = 0.22
+const CHECKPOINT_COOLDOWN: float = 18.0
+const CHECKPOINT_FINE_RATE: float = 0.15
+const CHECKPOINT_REP_PENALTY: float = 0.08
+const FREE_PATROL_INTERVAL: float = 40.0
+const MARKET_EVENT_INTERVAL: int = 4
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -47,6 +52,11 @@ var stations: Array[RelayStation] = []
 var gates: Array[Dictionary] = []
 var trade_lanes: Array[Dictionary] = []
 var _lane_boost_was_active: bool = false
+var patrol_posts: Array[Dictionary] = []
+var _checkpoint_cooldown: float = 0.0
+var _encounter_timer: float = FREE_PATROL_INTERVAL
+var last_market_event: String = ""
+var last_scan_result: String = ""
 var current_system_id: String = "kepler"
 var _loaded_system_id: String = ""
 var travel_route: Array[String] = []
@@ -271,10 +281,17 @@ func _load_system_nodes(system_id: String) -> void:
 		var old_lane_node: Node = old_lane.get("node")
 		if old_lane_node is Node and is_instance_valid(old_lane_node):
 			(old_lane_node as Node).queue_free()
+	for old_post: Dictionary in patrol_posts:
+		var old_post_node: Node = old_post.get("node")
+		if old_post_node is Node and is_instance_valid(old_post_node):
+			(old_post_node as Node).queue_free()
 	stations.clear()
 	gates.clear()
 	trade_lanes.clear()
+	patrol_posts.clear()
 	_lane_boost_was_active = false
+	_checkpoint_cooldown = 0.0
+	_encounter_timer = FREE_PATROL_INTERVAL
 	_station_nodes.clear()
 	current_system_id = system_id
 	_loaded_system_id = system_id
@@ -314,6 +331,18 @@ func _load_system_nodes(system_id: String) -> void:
 	lane_node.ring_tangents = lane_data.ring_tangents
 	add_child(lane_node)
 	trade_lanes.append({"node": lane_node, "path": lane_data.path, "tangents": lane_data.tangents})
+	for post_spec: Dictionary in UniverseCatalog.patrol_posts_for_system(system_id):
+		var post := PatrolPost.new()
+		post.name = "PatrolPost_" + String(post_spec["id"])
+		post.faction = String(post_spec["faction"])
+		post.accent_color = Color("#ffb454") if post.faction == "ofa" else (Color("#8af7c7") if post.faction == "helios" else Color("#ff9be0"))
+		post.position = post_spec["position"]
+		post.rotation_degrees = post_spec["rotation"]
+		add_child(post)
+		patrol_posts.append({
+			"node": post, "position": post_spec["position"], "radius": float(post_spec["radius"]),
+			"faction": post.faction, "title": String(post_spec["title"]), "id": String(post_spec["id"]),
+		})
 
 
 func _ensure_system(system_id: String) -> void:
@@ -328,6 +357,10 @@ func _set_trade_lanes_visible(shown: bool) -> void:
 		var lane_node: Node = lane.get("node")
 		if lane_node is Node3D and is_instance_valid(lane_node):
 			(lane_node as Node3D).visible = shown
+	for post: Dictionary in patrol_posts:
+		var post_node: Node = post.get("node")
+		if post_node is Node3D and is_instance_valid(post_node):
+			(post_node as Node3D).visible = shown
 
 
 func _apply_system_visuals(system_id: String) -> void:
@@ -693,6 +726,80 @@ func _update_trade_lane_assist(_delta: float) -> void:
 		_lane_boost_was_active = false
 
 
+func _update_checkpoint_scans(delta: float) -> void:
+	if _checkpoint_cooldown > 0.0:
+		_checkpoint_cooldown = maxf(0.0, _checkpoint_cooldown - delta)
+	if _checkpoint_cooldown > 0.0 or player == null or not player.alive or cargo.is_empty():
+		return
+	for post: Dictionary in patrol_posts:
+		if player.global_position.distance_to(post.position) <= float(post.radius):
+			_run_checkpoint_scan(post)
+			_checkpoint_cooldown = CHECKPOINT_COOLDOWN
+			return
+
+
+func _run_checkpoint_scan(post: Dictionary) -> void:
+	var faction: String = String(post.get("faction", "ofa"))
+	var seized: Array[String] = []
+	for item_id: String in cargo.keys():
+		if CareerCatalog.is_contraband(faction, item_id):
+			seized.append(item_id)
+	if seized.is_empty():
+		last_scan_result = "clean"
+		_add_notice("巡查扫描  //  %s：货物合规 · 放行" % CareerCatalog.faction_name(faction), COLOR_CYAN, 3.0)
+		if audio != null:
+			audio.play("ui", 1.0, -9.0)
+		return
+	var seized_names: Array[String] = []
+	for item_id: String in seized:
+		seized_names.append(CareerCatalog.commodity_name(item_id))
+		remove_cargo(item_id, int(cargo.get(item_id, 0)))
+	var fine: int = mini(credits, int(round(float(credits) * CHECKPOINT_FINE_RATE)))
+	credits -= fine
+	_adjust_reputation(faction, -CHECKPOINT_REP_PENALTY)
+	last_scan_result = "seized:" + ",".join(PackedStringArray(seized))
+	_add_notice("巡查扫描  //  %s：查获违禁品 %s · 罚款 %d CR · 声望 −%.2f" % [
+		CareerCatalog.faction_name(faction), ", ".join(PackedStringArray(seized_names)), fine, CHECKPOINT_REP_PENALTY,
+	], COLOR_RED, 4.5)
+	if audio != null:
+		audio.play("ui", 0.55, -5.0)
+	save_career()
+
+
+func _update_free_patrol_encounter(delta: float) -> void:
+	if not active_mission.is_empty():
+		_encounter_timer = FREE_PATROL_INTERVAL
+		return
+	var any_alive: bool = false
+	for raider: RaiderShip in enemies:
+		if raider.alive and raider.active:
+			any_alive = true
+			break
+	if any_alive:
+		_encounter_timer = FREE_PATROL_INTERVAL
+		return
+	_encounter_timer -= delta
+	if _encounter_timer <= 0.0:
+		_spawn_free_patrol()
+		_encounter_timer = FREE_PATROL_INTERVAL
+
+
+func _spawn_free_patrol() -> void:
+	var forward: Vector3 = player.get_forward()
+	var right: Vector3 = player.global_basis.x.normalized()
+	for index: int in 2:
+		var raider: RaiderShip = enemies[index]
+		var side_sign: float = -1.0 if index == 0 else 1.0
+		var spawn_position: Vector3 = player.global_position + forward * (245.0 + float(index) * 38.0) + right * (side_sign * 58.0) + Vector3(0.0, 18.0 + float(index) * 22.0, 0.0)
+		raider.reset_raider(spawn_position, player, asteroid_field, index, 0.4 + float(index) * 1.7)
+		raider.set_active(true)
+		raider._fire_cooldown = 1.3 + float(index) * 0.7
+	_select_best_target()
+	_add_notice("自由航行遭遇  //  掠夺者巡逻队 2 机接近", COLOR_AMBER, 3.8)
+	if audio != null:
+		audio.play("ui", 0.75, -7.0)
+
+
 func get_station_by_id(station_id: String) -> RelayStation:
 	return _station_nodes.get(station_id) as RelayStation
 
@@ -834,7 +941,7 @@ func _perform_jump(gate_info: Dictionary) -> bool:
 	kill_goal = 0
 	_objective_return_announced = false
 	_load_system_nodes(target_system)
-	advance_markets(1)
+	advance_world(1)
 	if not active_mission.is_empty() and not (active_mission.get("slots", []) as Array).is_empty():
 		_setup_mission_enemies()
 		kills = int(active_mission.get("progress", 0))
@@ -1422,7 +1529,7 @@ func _complete_active_mission() -> void:
 	var reward: int = int(completed.get("reward", 0))
 	credits += reward
 	missions_completed += 1
-	advance_markets(1)
+	advance_world(1)
 	var issuer: String = String(completed.get("issuer_faction", "ofa"))
 	_adjust_reputation(issuer, float(completed.get("rep_reward", 0.0)))
 	_adjust_reputation("raiders", -0.02)
@@ -1466,6 +1573,7 @@ func _reset_market_state() -> void:
 			base_state[item_id] = MARKET_TARGET_STOCK
 		market_state[base_id] = base_state
 	market_ticks = 0
+	last_market_event = ""
 
 
 func _ensure_market_state() -> void:
@@ -1518,6 +1626,36 @@ func advance_markets(ticks: int = 1) -> void:
 					stock = maxi(MARKET_TARGET_STOCK, stock - maxi(1, int(ceil(float(gap_high) * 0.18))))
 				base_state[item_id] = stock
 		market_ticks += 1
+
+
+func advance_world(ticks: int = 1) -> void:
+	_ensure_market_state()
+	for _tick: int in maxi(0, ticks):
+		advance_markets(1)
+		if market_ticks > 0 and market_ticks % MARKET_EVENT_INTERVAL == 0:
+			_apply_market_event()
+
+
+func _apply_market_event() -> void:
+	var seed_value: int = market_ticks * 37 + 11
+	var base_id: String = CareerCatalog.STATION_ORDER[seed_value % CareerCatalog.STATION_ORDER.size()]
+	var items: Array = CareerCatalog.market_items(base_id)
+	if items.is_empty():
+		return
+	var item_id: String = String(items[int(seed_value / 3) % items.size()])
+	var current: int = market_stock(base_id, item_id)
+	if seed_value % 2 == 0:
+		var next_stock: int = maxi(0, current - 9)
+		market_state[base_id][item_id] = next_stock
+		last_market_event = "周期 #%d · %s 的 %s 遭矿区/运输中断，库存降至 %d（短缺，买价上涨）" % [
+			market_ticks, CareerCatalog.station_title(base_id), CareerCatalog.commodity_name(item_id), next_stock,
+		]
+	else:
+		var next_stock: int = mini(MARKET_MAX_STOCK, current + 12)
+		market_state[base_id][item_id] = next_stock
+		last_market_event = "周期 #%d · %s 的 %s 到港超量，库存升至 %d（过剩，卖价承压）" % [
+			market_ticks, CareerCatalog.station_title(base_id), CareerCatalog.commodity_name(item_id), next_stock,
+		]
 
 
 func get_market_headline(base_id: String) -> String:
@@ -1712,6 +1850,7 @@ func save_career() -> bool:
 		"hull": player.hull,
 		"market_state": market_state.duplicate(true),
 		"market_ticks": market_ticks,
+		"last_market_event": last_market_event,
 	}
 	var file: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
@@ -1777,6 +1916,7 @@ func _load_career() -> bool:
 				if (saved_base as Dictionary).has(item_id):
 					market_state[base_id][item_id] = clampi(int(saved_base[item_id]), 0, MARKET_MAX_STOCK)
 	market_ticks = maxi(0, int(data.get("market_ticks", 0)))
+	last_market_event = String(data.get("last_market_event", ""))
 	last_mission_result = {}
 	kills = 0
 	kill_goal = int(active_mission.get("required", 0)) if not active_mission.is_empty() else 0
@@ -1903,6 +2043,8 @@ func _physics_process(delta: float) -> void:
 	_energy_notice_cooldown = maxf(0.0, _energy_notice_cooldown - delta)
 	_update_trade_lane_assist(delta)
 	_update_mission_runtime(delta)
+	_update_checkpoint_scans(delta)
+	_update_free_patrol_encounter(delta)
 	if _capture_auto_fire or Input.is_action_pressed("fire_primary"):
 		_fire_primary()
 	_update_laser_bolts(delta)
@@ -2926,6 +3068,7 @@ func _run_capture() -> void:
 			request_dock()
 			if _capture_mode == "base":
 				abandon_active_mission()
+				advance_world(4)
 				base_menu.refresh()
 			elif _capture_mode != "base":
 				base_menu._set_tab(_capture_mode)
@@ -2968,6 +3111,24 @@ func _run_capture() -> void:
 					break
 			accept_mission(delivery_offer)
 			await _wait_physics_frames(16)
+		"inspection":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			leave_base()
+			await _wait_physics_frames(4)
+			credits = 1000
+			cargo = {"light_arms": 1, "water": 2}
+			var inspection_post: Dictionary = patrol_posts[0]
+			var post_position: Vector3 = inspection_post.position
+			player.global_transform = Transform3D(Basis.IDENTITY, post_position + Vector3(0, 0, 170))
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+			player.flight.throttle = 0.0
+			camera_rig.snap()
+			await _wait_physics_frames(18)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

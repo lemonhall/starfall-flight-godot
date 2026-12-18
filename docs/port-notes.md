@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.3.0 当前结果：单元 + 场景 **1168 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.4.0 当前结果：单元 + 场景 **1194 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -168,3 +168,15 @@
 - UI：BaseMenu酒吧顶部主线块（幕/标题/简介/签发/奖励；可接时按钮否则指路/已完成档案）；HudView mission panel top line显示`T-MM:SS`，无progress合同显示“合同进行中”；GameHUD结果面板支持alive超时“合同失败”（原因/声誉-0.12/货舱丢失/不免费修）与campaign_complete note。截图新增delivery、重拍base-bar含campaign+6任务。
 - 验收：`_test_new_job_shapes`+`_test_original_campaign`完整覆盖（见README验证节与missions-design §验收）；全量1168断言0失败；bot仍intro 3/3,2900CR,136/115,84.6%,37.5s；18张截图实际看；本地exe冒烟。**exe不上传、无v2.3 Release**，只推main+tag v2.3.0。
 - 下一轮P1：派系巡逻/检查点/违禁品扫描/随机商船护航/经济事件；再武器硬点/炮塔/独立船模/星域扩容/终局。Campaign尚无独立NPC模型/对白轮播/过场/分支/配音；护航无实体友军。
+
+## 活世界（v2.4.0）
+
+完整规则/实现/验收见 [living-universe-design.md](living-universe-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- `CareerCatalog.CONTRABAND_BY_FACTION`（OFA: counterfeit/alien_artifacts/light_arms；HELIOS: counterfeit/alien_artifacts/tobacco；FRONTIER: alien_artifacts；RAIDERS空）+ contraband_list/is_contraband。`UniverseCatalog.patrol_posts_for_system`每星域1座，position半径555m极角确定、y112+..., radius320m，faction来自SYSTEMS。
+- 新 `scripts/world/patrol_post.gd`（class_name PatrolPost）程序化Hub球/ScannerBand/UpperRing/6 fins/4 beacons/OmniLight，accent按阵营。Game `_load_system_nodes`重建/释放post节点并存patrol_posts；`_set_trade_lanes_visible`控制显示（title/base隐藏）。HudView `_draw_patrol_markers`菱形/环/“巡查哨·NNNm”（1500m内）。
+- Game `_update_checkpoint_scans(delta)`在playing physics中：cooldown递减；cargo非空且进320m → `_run_checkpoint_scan(post)`设cooldown18；无违禁→last_scan_result clean/放行notice；有违禁→没收全部违禁货物（保留合法货）、fine=min(credits,round(15%*credits))、声望faction−0.08、last_scan_result seized:<ids>、红notice、save_career。BaseMenu交易[禁运]红名/副标题提醒；bar新闻line。测试scan light_arms2/water3→credits1000→850/ofa−.08/water保留；clean scan资产不变。
+- 自由巡逻：常量FREE_PATROL_INTERVAL40，`_encounter_timer`在load_system_nodes/新档重置；`_update_free_patrol_encounter(delta)`仅无active_mission且无敌机存活时递减，<=0→`_spawn_free_patrol`：enemies[0,1] `reset_raider`在玩家forward245/283±right58+up18/22生成、active、fire cooldown1.3/2.0、select_best_target、notice；active_mission保持空kill_goal0；击毁后正常掉落与声望。测试设timer0.05等4帧→[0,1]/target非空/kill_goal0。简化静态哨非移动警舰，无通缉/贿赂。
+- 经济事件：`advance_world(ticks)`→每tick advance_markets(1)，每4ticks `_apply_market_event`: seed=ticks*37+11 → base=STATION_ORDER[seed%32], item=market_items(base)[(seed/3)%count]；shortage stock−9/surplus stock+12 clamp72；last_market_event文本（周期#/基地/商品/库存）；门跳/任务完成从advance_markets改调advance_world(1)；直接advance_markets旧单测保持。save/load last_market_event；_reset_market_state清空。BaseMenu bar在市场headline后紫字银河快讯。测试advance_world4→ticks4/快讯#4/1–3 stock偏离24，保存→reset→load ticks/news/stock map一致。
+- 验证：纯+`_test_living_universe`→1194断言0失败；bot仍victory3/3/2900CR/136/115/84.6%/37.5s；截图新增inspection+18旧图重拍=19张1440×900全屏（base含#4快讯/主线/6任务；inspection查获后credits850）；本地exe exe size见living-universe-design验收（冒烟--capture-mode=base）；exe不上传/no release，只推main+tag v2.4.0。
+- 下一轮P1：武器硬点/逐炮购买安装/炮塔视角/独立船模；再移动派系巡逻舰/通缉贿赂/商船运输/更多星域与终局。

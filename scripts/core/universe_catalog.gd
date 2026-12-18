@@ -310,6 +310,26 @@ static func gates_for_system(system_id: String) -> Array[Dictionary]:
 	return result
 
 
+static func patrol_posts_for_system(system_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not SYSTEMS.has(system_id):
+		return result
+	var system_index: int = maxi(0, SYSTEM_ORDER.find(system_id))
+	var system_spec: Dictionary = SYSTEMS[system_id]
+	for post_index: int in 1:
+		var angle: float = 1.13 + float(system_index) * 0.83 + float(post_index) * 2.17
+		var radius: float = 555.0 + float(post_index) * 70.0
+		var position: Vector3 = Vector3(cos(angle) * radius, 112.0 + float(system_index % 3) * 24.0, sin(angle) * radius)
+		result.append({
+			"id": "%s_patrol_%d" % [system_id, post_index],
+			"system_id": system_id, "faction": String(system_spec.get("faction", "ofa")),
+			"title": "%s 联合巡查哨" % String(system_spec.get("title", system_id)),
+			"position": position, "radius": 320.0,
+			"rotation": Vector3(5.0 * float(post_index), float(system_index * 37 + 23), 0.0),
+		})
+	return result
+
+
 static func find_route(from_system: String, to_system: String) -> Array[String]:
 	if from_system == to_system:
 		return [from_system]
