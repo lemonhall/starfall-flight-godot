@@ -151,6 +151,12 @@ func _test_career_catalog() -> void:
 	for index: int in range(route_kepler_aurora.size() - 1):
 		_check(UniverseCatalog.gates_for_system(route_kepler_aurora[index]).any(func(g: Dictionary) -> bool: return String(g["target_system_id"]) == route_kepler_aurora[index + 1]), "route step %s -> %s has an actual gate" % [route_kepler_aurora[index], route_kepler_aurora[index + 1]])
 	_check(UniverseCatalog.find_route("abyss", "kepler").size() == route_kepler_aurora.size(), "gate graph is symmetric for the long return route")
+	for system_id: String in UniverseCatalog.SYSTEM_ORDER:
+		var lane: Dictionary = UniverseCatalog.trade_lane_for_system(system_id)
+		var lane_valid: bool = (lane["rings"] as Array).size() == 12 and (lane["path"] as Array).size() == 17 and (lane["base_ids"] as Array).size() == 4
+		for tangent: Vector3 in lane["ring_tangents"]:
+			lane_valid = lane_valid and _near(tangent.length(), 1.0, 0.01)
+		_check(lane_valid, "%s has a 12-ring closed trade-lane guide loop with normalized tangents" % system_id)
 	var classes: Dictionary = {}
 	for ship_index: int in CareerCatalog.SHIP_ORDER.size():
 		var ship_key: String = CareerCatalog.SHIP_ORDER[ship_index]
@@ -310,6 +316,7 @@ func _test_runtime() -> void:
 	await _test_career_systems(game, player)
 	await _test_mission_career(game, player)
 	await _test_galaxy_foundation(game, player)
+	await _test_travel_assists(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -1157,6 +1164,84 @@ func _test_galaxy_foundation(game: Node, player: PlayerShip) -> void:
 	print("-- galaxy: star map, gates, multi-system travel, new bases and ships")
 	game.call("start_game", false)
 	await physics_frame
+
+
+func _test_travel_assists(game: Node, player: PlayerShip) -> void:
+	print("-- cruise drive and trade-lane corridor acceleration")
+	game.call("start_game", false)
+	await physics_frame
+	for raider: RaiderShip in game.get("enemies"):
+		raider.set_active(false)
+		raider.alive = false
+		raider.visible = false
+	_check(int(game.get("trade_lanes").size()) == 1 and ((game.get("trade_lanes") as Array)[0]["node"] as TradeLane).rings.size() == 12 and ((game.get("trade_lanes") as Array)[0]["node"] as TradeLane).get_child_count() == 36, "Kepler loads one closed trade-lane loop with 12 procedural rings plus flux and beacons in addition to its four bases and two gates")
+	var safe_position := Vector3(0.0, 650.0, 0.0)
+	player.global_transform = Transform3D(Basis.IDENTITY, safe_position)
+	player.linear_velocity = Vector3.ZERO
+	player.angular_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	player.clear_trails()
+	player.set_controls_active(true)
+	player.flight.reset(1.0)
+	(game.get("camera_rig") as FlightCameraRig).snap()
+	await physics_frame
+	_check(not player.cruise_enabled and _near(player.cruise_blend, 0.0), "cruise starts off with zero blend")
+	_check(player.toggle_cruise() and player.cruise_enabled, "toggle_cruise enables cruise while alive and in control")
+	var baseline_energy: float = player.weapon_energy
+	for i: int in 112:
+		await physics_frame
+	_check(player.cruise_blend > 0.95 and player.get_speed() > 125.0, "cruise spools to almost full and accelerates well past normal top speed")
+	_check(player.get_speed() > 100.0 * 1.35, "cruising speed is clearly above the frozen 100 m/s normal envelope")
+	player.weapon_energy = 50.0
+	var bolts_before: int = (game.get("_friendly_bolts") as Array).size()
+	var energy_before_fire: float = player.weapon_energy
+	game.call("_fire_primary")
+	game.call("_fire_missile")
+	await physics_frame
+	_check((game.get("_friendly_bolts") as Array).size() == bolts_before and player.weapon_energy >= energy_before_fire, "cruise keeps both primary and missile weapons offline")
+	_check(player.cruise_enabled, "blocked weapons do not silently cancel cruise")
+	player.apply_damage(6.0, Vector3.ZERO)
+	_check(not player.cruise_enabled, "taking damage cancels cruise")
+	game.call("_toggle_cruise")
+	_check(player.cruise_enabled, "X/toggle can engage cruise again")
+	for i: int in 85:
+		await physics_frame
+	_check(player.cruise_blend > 0.7 and player.get_speed() > 110.0, "re-engaged cruise spools and accelerates again")
+	player.set_controls_active(false)
+	_check(not player.cruise_enabled and _near(player.cruise_blend, 0.0) and not player.controls_enabled, "leaving flight controls cancels cruise and resets its blend")
+
+	# Trade-lane corridor: point along the first lane segment, face its tangent, and let physics assist accelerate.
+	player.cruise_enabled = false
+	player.cruise_blend = 0.0
+	player.set_controls_active(true)
+	var lane: Dictionary = (game.get("trade_lanes") as Array)[0]
+	var path: Array = lane.path
+	var tangents: Array = lane.tangents
+	var lane_index: int = 2
+	var lane_point: Vector3 = path[lane_index]
+	var lane_tangent: Vector3 = tangents[lane_index]
+	player.global_transform = Transform3D(Basis.looking_at(lane_tangent, Vector3.UP), lane_point)
+	player.linear_velocity = lane_tangent * 8.0
+	player.angular_velocity = Vector3.ZERO
+	player.flight.reset(0.55)
+	player.reset_physics_interpolation()
+	player.clear_trails()
+	(game.get("camera_rig") as FlightCameraRig).snap()
+	var lane_entered: bool = false
+	var lane_peak: float = 0.0
+	for i: int in 60:
+		await physics_frame
+		if player.lane_boost > 0.0:
+			lane_entered = true
+		lane_peak = maxf(lane_peak, player.get_speed())
+	_check(lane_entered and lane_peak > 125.0, "flying inside the ring corridor with lane tangent alignment accelerates the ship past normal speed")
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 700.0, 0.0))
+	player.linear_velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	await physics_frame
+	player.apply_damage(1.0, Vector3.ZERO)
+	await physics_frame
+	_check(player.lane_boost == 0.0, "leaving the trade-lane corridor removes lane assist")
 	_check(String(game.get("current_system_id")) == "kepler" and int(game.get("stations").size()) == 4 and int(game.get("gates").size()) == 2, "new career opens Kepler with four bases and two gate links")
 	var home_ids: Array[String] = []
 	for entry: Dictionary in game.call("get_current_bases"):

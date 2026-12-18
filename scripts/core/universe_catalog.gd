@@ -339,3 +339,42 @@ static func system_count() -> int:
 
 static func gate_neighbors(system_id: String) -> Array:
 	return SYSTEMS.get(system_id, {}).get("neighbors", [])
+
+
+static func trade_lane_for_system(system_id: String) -> Dictionary:
+	_build_all()
+	var ids: Array[String] = bases_in_system(system_id)
+	var path: Array[Vector3] = []
+	var tangents: Array[Vector3] = []
+	var rings: Array[Vector3] = []
+	var ring_tangents: Array[Vector3] = []
+	if ids.is_empty():
+		return {"path": path, "tangents": tangents, "rings": rings, "ring_tangents": ring_tangents, "base_ids": ids}
+	for i: int in ids.size():
+		var a: Vector3 = _bases_cache[ids[i]].position
+		var b: Vector3 = _bases_cache[ids[(i + 1) % ids.size()]].position
+		var mid: Vector3 = (a + b) * 0.5
+		var outward: Vector3 = Vector3(mid.z, 0.0, -mid.x)
+		if outward.length_squared() > 0.01:
+			mid += outward.normalized() * 82.0
+		mid += Vector3(0.0, 118.0 + float(i) * 21.0, 0.0)
+		for step: int in 5:
+			if i > 0 and step == 0:
+				continue
+			var t: float = float(step) / 4.0
+			var p: Vector3 = _quadratic(a, mid, b, t)
+			var tangent: Vector3 = (2.0 * (1.0 - t) * (mid - a) + 2.0 * t * (b - mid)).normalized()
+			path.append(p)
+			tangents.append(tangent)
+		for ring_t: float in [0.25, 0.5, 0.75]:
+			rings.append(_quadratic(a, mid, b, ring_t))
+			ring_tangents.append((2.0 * (1.0 - ring_t) * (mid - a) + 2.0 * ring_t * (b - mid)).normalized())
+	return {
+		"path": path, "tangents": tangents, "rings": rings,
+		"ring_tangents": ring_tangents, "base_ids": ids,
+	}
+
+
+static func _quadratic(a: Vector3, control: Vector3, b: Vector3, t: float) -> Vector3:
+	var omt: float = 1.0 - t
+	return a * omt * omt + control * 2.0 * omt * t + b * t * t

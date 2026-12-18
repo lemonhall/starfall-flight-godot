@@ -604,6 +604,15 @@ func _draw_throttle(player: PlayerShip, w: float, h: float) -> void:
 	draw_rect(Rect2(bar_left - 14.0, h - 162.0, 336.0, 126.0), PANEL)
 	draw_rect(Rect2(bar_left - 14.0, h - 162.0, 336.0, 2.0), Color(PANEL_LINE, 0.65))
 	_text(Vector2(bar_left, h - 135.0), "速度  VELOCITY", 12, CYAN_SOFT, font_ui)
+	var drive_text: String = ""
+	var drive_color: Color = AMBER
+	if player.lane_boost > 0.0:
+		drive_text = "贸易航道 BOOST"
+		drive_color = CYAN
+	elif player.cruise_blend > 0.02:
+		drive_text = "巡航 CRUISE ×%.1f" % lerpf(1.0, PlayerShip.CRUISE_SPEED_MULTIPLIER, player.cruise_blend)
+	if not drive_text.is_empty():
+		_text(Vector2(bar_left + 150.0, h - 135.0), drive_text, 12, drive_color, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 172.0, true)
 	var speed: float = player.get_speed()
 	_text(Vector2(bar_left, h - 77.0), "%03d" % int(roundf(speed)), 58, WHITE if not player.afterburning else Color("#bbf4ff"), font_display, HORIZONTAL_ALIGNMENT_RIGHT, 225.0, true, 4)
 	_text(Vector2(right - 76.0, h - 83.0), "m/s", 16, MUTED, font_mono, HORIZONTAL_ALIGNMENT_RIGHT, 74.0)

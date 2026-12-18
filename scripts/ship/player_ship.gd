@@ -15,6 +15,9 @@ const COLLISION_RADIUS: float = 5.2
 const BOOST_MULTIPLIER: float = 1.9
 const SHIELD_REGEN_RATE: float = 3.2
 const SHIELD_REBOOT_DELAY: float = 8.0
+const CRUISE_SPEED_MULTIPLIER: float = 4.0
+const CRUISE_SPOOL_SECONDS: float = 1.6
+const LANE_MAX_SPEED: float = 260.0
 
 var flight: FlightModel = FlightModel.new()
 var camera: Camera3D
@@ -42,6 +45,10 @@ var shield_regen_rate: float = SHIELD_REGEN_RATE
 var power_regen_rate: float = CombatCatalog.POWER_REGEN
 var speed_scale: float = 1.0
 var handling_scale: float = 1.0
+var cruise_enabled: bool = false
+var cruise_blend: float = 0.0
+var lane_tangent: Vector3 = Vector3.ZERO
+var lane_boost: float = 0.0
 var velocity: Vector3:
 	get:
 		return linear_velocity
@@ -110,6 +117,8 @@ func _physics_process(delta: float) -> void:
 	_clock += delta
 	_update_airframe_vibration()
 	_since_damage += delta
+	var cruise_target: float = 1.0 if cruise_enabled and controls_enabled else 0.0
+	cruise_blend = move_toward(cruise_blend, cruise_target, delta / CRUISE_SPOOL_SECONDS)
 	weapon_energy = minf(max_weapon_energy, weapon_energy + power_regen_rate * delta)
 	if shield_online and shield < max_shield:
 		shield = minf(max_shield, shield + shield_regen_rate * delta)
@@ -124,7 +133,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Boost is fuel-limited and regenerates when released.
-	var wants_boost: bool = _boost_held and flight.throttle > 0.08
+	var wants_boost: bool = _boost_held and flight.throttle > 0.08 and not cruise_enabled
 	if _boost_exhausted and boost > 12.0:
 		_boost_exhausted = false
 	if wants_boost and not _boost_exhausted and boost > 0.0:
@@ -145,8 +154,13 @@ func _physics_process(delta: float) -> void:
 	angular_velocity *= angular_factor
 
 	var boost_multiplier: float = BOOST_MULTIPLIER if afterburning else 1.0
+	var cruise_multiplier: float = lerpf(1.0, CRUISE_SPEED_MULTIPLIER, cruise_blend)
 	var local_force: Vector3 = ShipDynamics.local_force(flight.strafe, flight.throttle, boost_multiplier)
-	apply_central_force(global_basis * local_force * linear_factor * speed_scale)
+	apply_central_force(global_basis * local_force * linear_factor * speed_scale * cruise_multiplier)
+	if lane_boost > 0.0 and controls_enabled and lane_tangent.length_squared() > 0.01:
+		var along: float = linear_velocity.dot(lane_tangent)
+		if along < LANE_MAX_SPEED:
+			linear_velocity += lane_tangent * minf(lane_boost * delta, LANE_MAX_SPEED - along)
 
 	# Positive FlightModel inputs mean: nose up, nose right, right wing down.
 	# In Godot those rotations are +X, -Y, and -Z respectively.
@@ -235,6 +249,20 @@ func set_controls_active(enabled: bool) -> void:
 		afterburning = false
 		_boost_held = false
 		_wheel_delta = 0.0
+		cruise_enabled = false
+		cruise_blend = 0.0
+		lane_boost = 0.0
+
+
+func set_cruise(enabled: bool) -> bool:
+	if not alive or not controls_enabled:
+		return false
+	cruise_enabled = enabled
+	return cruise_enabled
+
+
+func toggle_cruise() -> bool:
+	return set_cruise(not cruise_enabled)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -286,6 +314,9 @@ func reset_state(spawn_transform: Transform3D, start_throttle: float = 0.0) -> v
 	shield_reboot_remaining = 0.0
 	shield_batteries = CombatCatalog.MAX_SHIELD_BATTERIES
 	nanobots = CombatCatalog.MAX_NANOBOTS
+	cruise_enabled = false
+	cruise_blend = 0.0
+	lane_boost = 0.0
 	afterburning = false
 	_boost_held = false
 	alive = true
@@ -407,6 +438,7 @@ func apply_hit(
 func apply_damage(amount: float, _source_position: Vector3 = Vector3.ZERO) -> float:
 	if not alive or amount <= 0.0:
 		return 0.0
+	cruise_enabled = false
 	_since_damage = 0.0
 	var remaining: float = amount
 	if shield_online and shield > 0.0:
@@ -431,6 +463,9 @@ func repair() -> void:
 	weapon_energy = max_weapon_energy
 	shield_online = true
 	shield_reboot_remaining = 0.0
+	cruise_enabled = false
+	cruise_blend = 0.0
+	lane_boost = 0.0
 
 
 func apply_fit(fit: Dictionary, refill: bool = true) -> void:
@@ -480,6 +515,9 @@ func prepare_sortie(spawn_transform: Transform3D) -> void:
 	afterburning = false
 	_boost_held = false
 	_boost_exhausted = false
+	cruise_enabled = false
+	cruise_blend = 0.0
+	lane_boost = 0.0
 	_since_damage = 100.0
 	_clock = 0.0
 	_smoothed_strafe = 0.0

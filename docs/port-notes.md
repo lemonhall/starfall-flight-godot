@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.0.0 当前结果：单元 + 场景 **1036 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 138 / hits 115 / accuracy 83.3%，37.9 秒航时。v1.2 生涯轮历史结果 269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.1.0 当前结果：单元 + 场景 **1057 项全过**；自动通关（intro 3 机）`victory`，3/3 击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.0 星系轮历史1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -138,3 +138,12 @@
 - 远端基地与存档：`save_career`存current_system_id，`_load_career`按last_station所属星域恢复并重建，清临时航路；飞船/货/升级/声望/信用点跨星域保留。
 - 验证：1036 asserts 0 fail；3次真实跃迁路径、起点/落点/门数/基地/导航；远端Aurora Resort靠港/奢侈品购买/17商品/读档；Swift→Hermes→Clydesdale真实倍率/外观/容量检查；14张截图（新增 starmap/gate/base-trade-aurora，旧11重拍）。本地导出 exe 冒烟；**exe不上传GitHub、无v2.0.0 Release**，只推 main+tag v2.0.0（沿用用户要求）。
 - 仍缺（下一层）：全量40+/100+规模、贸易航道/巡航/自动驾驶、动态经济/库存、违禁品扫描、独立船模/硬点/炮塔、剩余任务类型/派系/剧情/多人；数量对照与差距写 galaxy-design §1/§5。
+
+## 旅行补完（v2.1.0）
+
+详细对照/未做见 [travel-design.md](travel-design.md)，逐轮复盘见 [alignment-review.md](alignment-review.md)：
+
+- `X`巡航：PlayerShip新cruise_enabled/cruise_blend/lane_tangent/lane_boost；force×lerp(1,4,blend)，1.6s spool；不与Shift加力叠加；主炮和导弹在Game入口离线提示；apply_damage(>0)、set_controls_active(false)、reset/prepare/repair取消；HUD速度面板显示 `巡航 CRUISE ×N.N`。正常Kestrel基线1.0未改。
+- 每星域闭环贸易航道：`UniverseCatalog.trade_lane_for_system` 用4基地生成四段二次Bezier，每段3个程序化环→12环、17路径采样、切线归一；新 `TradeLane` 每环frame torus(27,36)+flux(25.5,27.2)+beacon共36子节点；Game `_load_system_nodes`重建/释放；`_update_trade_lane_assist` 对闭合路径做点到线段投影，46m内且forward·tangent>0.25或velocity·tangent>5 → lane_boost230、上限260，离开/反向失配为0；HUD显示 `贸易航道 BOOST`。
+- 捕获新 cruise/lane（真实屏幕预览）；帮助加X共19行仍完整；全量1057断言0失败，bot `victory 3/3 2900CR shots136/hits115 84.6% 37.5s`；16张截图（旧14重拍+2新）。本地exe冒烟；**exe不上传、无v2.1 Release**，只推main+tag v2.1.0。
+- 下一轮按 alignment-review P0：动态经济/库存，然后任务结构/原创三幕主线；旅行仍非自动载具，engine-kill/漂移/自动驾驶/干扰弹留P2。

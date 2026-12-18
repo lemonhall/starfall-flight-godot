@@ -27,6 +27,8 @@ const SPAWN_PHASES: Array[float] = [0.4, 1.75, 2.95, 4.1, 5.35]
 const STATION_POSITION := Vector3(-155.0, 42.0, -125.0)
 const HELIOS_POSITION := Vector3(520.0, 95.0, -620.0)
 const JUMP_GATE_RADIUS: float = 140.0
+const LANE_CORRIDOR_RADIUS: float = 46.0
+const LANE_ACCELERATION: float = 230.0
 const SUN_DIRECTION := Vector3(-0.55, 0.23, -0.805)
 const PLANET_SUN_DIRECTION := Vector3(-0.62, 0.3, 0.58)
 
@@ -40,6 +42,8 @@ var station: RelayStation
 var helios_station: RelayStation
 var stations: Array[RelayStation] = []
 var gates: Array[Dictionary] = []
+var trade_lanes: Array[Dictionary] = []
+var _lane_boost_was_active: bool = false
 var current_system_id: String = "kepler"
 var travel_route: Array[String] = []
 var travel_destination_base_id: String = ""
@@ -256,8 +260,14 @@ func _load_system_nodes(system_id: String) -> void:
 		var old_gate_node: Node = old_gate.get("node")
 		if old_gate_node is Node and is_instance_valid(old_gate_node):
 			(old_gate_node as Node).queue_free()
+	for old_lane: Dictionary in trade_lanes:
+		var old_lane_node: Node = old_lane.get("node")
+		if old_lane_node is Node and is_instance_valid(old_lane_node):
+			(old_lane_node as Node).queue_free()
 	stations.clear()
 	gates.clear()
+	trade_lanes.clear()
+	_lane_boost_was_active = false
 	_station_nodes.clear()
 	current_system_id = system_id
 	_apply_system_visuals(system_id)
@@ -289,12 +299,26 @@ func _load_system_nodes(system_id: String) -> void:
 			"node": new_gate, "position": gate_spec["position"],
 			"target_system_id": String(gate_spec["target_system_id"]),
 		})
+	var lane_data: Dictionary = UniverseCatalog.trade_lane_for_system(system_id)
+	var lane_node := TradeLane.new()
+	lane_node.name = "TradeLaneLoop"
+	lane_node.rings = lane_data.rings
+	lane_node.ring_tangents = lane_data.ring_tangents
+	add_child(lane_node)
+	trade_lanes.append({"node": lane_node, "path": lane_data.path, "tangents": lane_data.tangents})
 
 
 func _ensure_system(system_id: String) -> void:
 	if system_id == current_system_id and not stations.is_empty():
 		return
 	_load_system_nodes(system_id)
+
+
+func _set_trade_lanes_visible(shown: bool) -> void:
+	for lane: Dictionary in trade_lanes:
+		var lane_node: Node = lane.get("node")
+		if lane_node is Node3D and is_instance_valid(lane_node):
+			(lane_node as Node3D).visible = shown
 
 
 func _apply_system_visuals(system_id: String) -> void:
@@ -376,6 +400,7 @@ func _enter_title() -> void:
 		star_map.close()
 	_map_return_state = "title"
 	_ensure_system("kepler")
+	_set_trade_lanes_visible(false)
 	state = "title"
 	help_open = false
 	_clear_transients()
@@ -441,6 +466,7 @@ func _base_launch_prologue() -> void:
 	_capture_auto_fire = false
 	_hud_mouse_override_active = false
 	_clear_transients()
+	_set_trade_lanes_visible(true)
 	_reset_sortie_stats()
 	camera_rig.title_drift = false
 	camera_rig.active = true
@@ -538,6 +564,7 @@ func _enter_base(station_id: String) -> void:
 	if not CareerCatalog.STATIONS.has(station_id):
 		station_id = "kepler7"
 	_ensure_system(CareerCatalog.system_id_for_station(station_id))
+	_set_trade_lanes_visible(false)
 	travel_route.clear()
 	travel_destination_base_id = ""
 	docked_station_id = station_id
@@ -591,6 +618,57 @@ func _cycle_nav_station() -> void:
 	_add_notice("导航点  //  %s" % CareerCatalog.station_title(nav_station_id), COLOR_CYAN, 2.0)
 	if audio != null:
 		audio.play("ui", 1.2, -9.0)
+
+
+func _toggle_cruise() -> void:
+	if state != "playing" or player == null or not player.alive:
+		return
+	var enabled: bool = player.toggle_cruise()
+	if enabled:
+		_add_notice("巡航引擎  //  高航速 · 武器离线 · X关闭 · 受击自动解除", COLOR_CYAN, 3.0)
+	else:
+		_add_notice("巡航引擎关闭  //  武器重新上线", COLOR_MUTED, 1.6)
+	if audio != null:
+		audio.play("ui", 1.25 if enabled else 0.8, -8.0)
+
+
+func _update_trade_lane_assist(_delta: float) -> void:
+	if state != "playing" or player == null or not player.alive:
+		return
+	var position_at: Vector3 = player.global_position
+	var best_distance: float = LANE_CORRIDOR_RADIUS + 0.01
+	var best_tangent: Vector3 = Vector3.ZERO
+	for lane: Dictionary in trade_lanes:
+		var path: Array = lane.path
+		var tangents: Array = lane.tangents
+		for index: int in path.size():
+			var a: Vector3 = path[index]
+			var b: Vector3 = path[(index + 1) % path.size()]
+			var ab: Vector3 = b - a
+			var length_squared: float = ab.length_squared()
+			if length_squared < 0.01:
+				continue
+			var u: float = clampf((position_at - a).dot(ab) / length_squared, 0.0, 1.0)
+			var closest: Vector3 = a + ab * u
+			var distance: float = position_at.distance_to(closest)
+			if distance < best_distance:
+				best_distance = distance
+				best_tangent = tangents[index] if index < tangents.size() else ab.normalized()
+	var aligned: bool = best_tangent.length_squared() > 0.01 and (
+		player.get_forward().dot(best_tangent) > 0.25
+		or player.linear_velocity.dot(best_tangent) > 5.0
+	)
+	if best_tangent.length_squared() > 0.01 and aligned and best_distance <= LANE_CORRIDOR_RADIUS:
+		player.lane_tangent = best_tangent
+		player.lane_boost = LANE_ACCELERATION
+		if not _lane_boost_was_active:
+			_lane_boost_was_active = true
+			_add_notice("贸易航道  //  加速走廊 · 保持在光环内", COLOR_CYAN, 2.2)
+			if audio != null:
+				audio.play("ui", 1.45, -10.0)
+	else:
+		player.lane_boost = 0.0
+		_lane_boost_was_active = false
 
 
 func get_station_by_id(station_id: String) -> RelayStation:
@@ -1489,6 +1567,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_tractor_loot()
 			elif key == KEY_M:
 				open_star_map()
+			elif key == KEY_X:
+				_toggle_cruise()
 			elif key == KEY_Q:
 				_fire_missile()
 			elif key == KEY_C:
@@ -1547,6 +1627,7 @@ func _physics_process(delta: float) -> void:
 	_enemy_missile_cooldown = maxf(0.0, _enemy_missile_cooldown - delta)
 	_collision_cooldown = maxf(0.0, _collision_cooldown - delta)
 	_energy_notice_cooldown = maxf(0.0, _energy_notice_cooldown - delta)
+	_update_trade_lane_assist(delta)
 	if _capture_auto_fire or Input.is_action_pressed("fire_primary"):
 		_fire_primary()
 	_update_laser_bolts(delta)
@@ -1655,6 +1736,10 @@ func _ensure_target_valid() -> void:
 
 func _fire_primary() -> void:
 	if state != "playing" or player == null or not player.alive or _primary_cooldown > 0.0:
+		return
+	if player.cruise_enabled:
+		_primary_cooldown = 0.2
+		_add_notice("巡航中武器离线  //  按 X 解除巡航后再开火", COLOR_AMBER, 1.6)
 		return
 	var weapon_spec: Dictionary = player.active_weapon()
 	var cost_per_gun: float = float(weapon_spec["power"])
@@ -1776,6 +1861,9 @@ func _use_nanobot() -> bool:
 
 func _fire_missile() -> void:
 	if state != "playing" or player == null or not player.alive:
+		return
+	if player.cruise_enabled:
+		_add_notice("巡航中导弹离线  //  按 X 解除巡航", COLOR_AMBER, 1.6)
 		return
 	if _missile_cooldown > 0.0:
 		return
@@ -2601,6 +2689,36 @@ func _run_capture() -> void:
 			player.flight.throttle = 0.0
 			camera_rig.snap()
 			await _wait_process_frames(18)
+		"lane":
+			start_game(false)
+			await _wait_physics_frames(6)
+			_enter_base("kepler7")
+			abandon_active_mission()
+			leave_base()
+			await _wait_physics_frames(4)
+			var lane: Dictionary = trade_lanes[0]
+			var lane_path: Array = lane.path
+			var lane_tangents: Array = lane.tangents
+			player.global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(16.0)) * Basis.looking_at(lane_tangents[2], Vector3.UP), lane_path[2])
+			player.linear_velocity = lane_tangents[2] * 12.0
+			player.angular_velocity = Vector3.ZERO
+			player.flight.reset(0.55)
+			player.reset_physics_interpolation()
+			player.clear_trails()
+			camera_rig.snap()
+			await _wait_physics_frames(32)
+		"cruise":
+			start_game(false)
+			await _wait_physics_frames(8)
+			player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 420.0, 0.0))
+			player.linear_velocity = Vector3.ZERO
+			player.angular_velocity = Vector3.ZERO
+			player.flight.reset(1.0)
+			player.reset_physics_interpolation()
+			player.clear_trails()
+			player.toggle_cruise()
+			camera_rig.snap()
+			await _wait_physics_frames(108)
 		_:
 			camera_rig.title_drift = true
 			await _wait_process_frames(50)
