@@ -563,12 +563,13 @@ func _render_equipment(_sid: String) -> void:
 	_content.add_child(_label("每艘船硬点上限不同（Kestrel 8 / Peregrine 10 / Aegis 12…）；按 1–4 选火控组，组内每门炮按自身型号耗电、伤害与射速开火。先买炮入库，再装到空槽或替换已装炮；卸下/换船时炮回到库存。", 12, MUTED, false, true))
 	for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
 		var weapon_key: String = String(weapon_id)
-		var weapon_spec: Dictionary = CombatCatalog.WEAPONS[weapon_id]
+		var weapon_tier: int = int((game.weapon_tiers as Dictionary).get(weapon_key, 1))
+		var weapon_spec: Dictionary = CombatCatalog.weapon_spec(weapon_id, weapon_tier)
 		var weapon_row := _row()
 		var weapon_text := VBoxContainer.new()
 		weapon_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		weapon_text.add_child(_label("%s  ·  %s CR  ·  库存 %d" % [
-			CombatCatalog.weapon_display(weapon_id), _format_number(CombatCatalog.weapon_price(weapon_id)),
+		weapon_text.add_child(_label("%s %s  ·  %s CR  ·  库存 %d" % [
+			CombatCatalog.weapon_display(weapon_id), CombatCatalog.weapon_grade_label(weapon_tier), _format_number(CombatCatalog.weapon_price(weapon_id)),
 			int((game.weapon_inventory as Dictionary).get(weapon_key, 0)),
 		], 15, WHITE, true))
 		weapon_text.add_child(_label("船体 %.0f / 护盾 %.0f · 耗电 %.1f · 射速 %.2f/s · 射程 %.0fm" % [
@@ -579,7 +580,33 @@ func _render_equipment(_sid: String) -> void:
 		var buy_button := _button("购买", false, 96.0, 34.0, 14)
 		buy_button.pressed.connect(_on_buy_weapon.bind(weapon_key))
 		weapon_row.add_child(buy_button)
+		var sell_button := _button("卖回 1门", false, 108.0, 34.0, 14)
+		sell_button.disabled = int((game.weapon_inventory as Dictionary).get(weapon_key, 0)) <= 0
+		sell_button.pressed.connect(_on_sell_weapon.bind(weapon_key))
+		weapon_row.add_child(sell_button)
 		_content.add_child(weapon_row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("武器调校  //  WEAPON MK GRADES I–X", 17, CYAN, true))
+	_content.add_child(_label("同型号所有已安装硬点与炮塔同步升级。Mk I为旧基线；每升一档：船体/护盾伤害+25%基准、耗电+8%、射速+2%、弹速+2%、射程+3%。库存武器可按购买价60%卖回；强化不退费。", 12, MUTED, false, true))
+	for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
+		var weapon_key: String = String(weapon_id)
+		var current_tier: int = int((game.weapon_tiers as Dictionary).get(weapon_key, 1))
+		var tier_spec: Dictionary = CombatCatalog.weapon_spec(weapon_id, current_tier)
+		var next_cost: int = CombatCatalog.weapon_upgrade_cost(weapon_id, current_tier)
+		var grade_row := _row()
+		var grade_text := VBoxContainer.new()
+		grade_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var next_label: String = "已满级 Mk X" if next_cost < 0 else "强化费用 %s CR" % _format_number(next_cost)
+		grade_text.add_child(_label("%s %s  ·  %s" % [CombatCatalog.weapon_display(weapon_id), CombatCatalog.weapon_grade_label(current_tier), next_label], 15, WHITE if next_cost >= 0 else GREEN, true))
+		grade_text.add_child(_label("船体 %.1f / 护盾 %.1f · 耗电 %.2f · 射速 %.2f/s · 射程 %.0fm" % [
+			float(tier_spec["hull_damage"]), float(tier_spec["shield_damage"]), float(tier_spec["power"]), float(tier_spec["refire"]), float(tier_spec["range"]),
+		], 12, MUTED))
+		grade_row.add_child(grade_text)
+		var upgrade_button := _button("强化", false, 96.0, 34.0, 14)
+		upgrade_button.disabled = next_cost < 0
+		upgrade_button.pressed.connect(_on_upgrade_weapon.bind(weapon_key))
+		grade_row.add_child(upgrade_button)
+		_content.add_child(grade_row)
 	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
 	var group_row := _row()
 	var group_label := _label("安装目标火控组  [%d]  ·  当前 %s" % [_weapon_group + 1, CombatCatalog.weapon_display(StringName(game.player.group_weapon(_weapon_group)))], 14, CYAN, true)
@@ -597,9 +624,10 @@ func _render_equipment(_sid: String) -> void:
 		var hardpoint_text := VBoxContainer.new()
 		hardpoint_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not installed_weapon.is_empty():
-			var installed_spec: Dictionary = CombatCatalog.WEAPONS[StringName(installed_weapon)]
-			hardpoint_text.add_child(_label("硬点 %02d  ·  组 %d  ·  %s" % [
-				hardpoint_index + 1, int(hardpoint.get("group", 0)) + 1, CombatCatalog.weapon_display(StringName(installed_weapon)),
+			var installed_tier: int = int((game.weapon_tiers as Dictionary).get(installed_weapon, 1))
+			var installed_spec: Dictionary = CombatCatalog.weapon_spec(StringName(installed_weapon), installed_tier)
+			hardpoint_text.add_child(_label("硬点 %02d  ·  组 %d  ·  %s %s" % [
+				hardpoint_index + 1, int(hardpoint.get("group", 0)) + 1, CombatCatalog.weapon_display(StringName(installed_weapon)), CombatCatalog.weapon_grade_label(installed_tier),
 			], 15, WHITE, true))
 			hardpoint_text.add_child(_label("船体 %.0f / 护盾 %.0f · 耗电 %.1f · 射速 %.2f/s" % [
 				float(installed_spec["hull_damage"]), float(installed_spec["shield_damage"]), float(installed_spec["power"]), float(installed_spec["refire"]),
@@ -632,9 +660,10 @@ func _render_equipment(_sid: String) -> void:
 		var turret_text := VBoxContainer.new()
 		turret_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not turret_weapon_id.is_empty():
-			var turret_spec: Dictionary = CombatCatalog.WEAPONS[StringName(turret_weapon_id)]
-			turret_text.add_child(_label("炮塔位 %02d  ·  %s  ·  自动锁敌" % [
-				turret_index + 1, CombatCatalog.weapon_display(StringName(turret_weapon_id)),
+			var turret_tier: int = int((game.weapon_tiers as Dictionary).get(turret_weapon_id, 1))
+			var turret_spec: Dictionary = CombatCatalog.weapon_spec(StringName(turret_weapon_id), turret_tier)
+			turret_text.add_child(_label("炮塔位 %02d  ·  %s %s  ·  自动锁敌" % [
+				turret_index + 1, CombatCatalog.weapon_display(StringName(turret_weapon_id)), CombatCatalog.weapon_grade_label(turret_tier),
 			], 15, Color("#ffcf6a"), true))
 			turret_text.add_child(_label("转塔独立旋转 · 自动提前量 · 射程 %.0fm（×1.1） · 耗电 %.1f · 射速 %.2f/s" % [
 				float(turret_spec["range"]) * 1.1, float(turret_spec["power"]), float(turret_spec["refire"]),
@@ -669,6 +698,28 @@ func _on_buy_weapon(weapon_id: String) -> void:
 		], GREEN)
 	else:
 		_say("购买失败：信用点不足、型号未知或不在基地。", AMBER)
+	refresh()
+
+
+func _on_sell_weapon(weapon_id: String) -> void:
+	if bool(game.call("base_sell_weapon", weapon_id)):
+		_say("已卖回 1门 %s，回收 %d CR；库存 %d。" % [
+			CombatCatalog.weapon_display(StringName(weapon_id)), CombatCatalog.weapon_sell_price(StringName(weapon_id)),
+			int((game.weapon_inventory as Dictionary).get(weapon_id, 0)),
+		], GREEN)
+	else:
+		_say("卖回失败：库存没有该武器或不在基地。", AMBER)
+	refresh()
+
+
+func _on_upgrade_weapon(weapon_id: String) -> void:
+	if bool(game.call("base_upgrade_weapon", weapon_id)):
+		var tier: int = int((game.weapon_tiers as Dictionary).get(weapon_id, 1))
+		_say("%s 已强化到 %s；同型号硬点和炮塔同步生效。" % [
+			CombatCatalog.weapon_display(StringName(weapon_id)), CombatCatalog.weapon_grade_label(tier),
+		], GREEN)
+	else:
+		_say("强化失败：已达 Mk X、信用点不足、型号未知或不在基地。", AMBER)
 	refresh()
 
 

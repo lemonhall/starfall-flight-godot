@@ -36,6 +36,7 @@ var selected_weapon: StringName = CombatCatalog.PHOTON
 var selected_group: int = 0
 var hardpoints: Array[Dictionary] = []
 var turret_loadout: Array[String] = []
+var weapon_tiers: Dictionary = {}
 var shield_type: StringName = CombatCatalog.GRAVITON
 var shield_online: bool = true
 var shield_reboot_remaining: float = 0.0
@@ -83,6 +84,7 @@ func _init() -> void:
 	if hardpoints.is_empty():
 		set_hardpoints(CareerCatalog.default_loadout("kestrel"))
 	set_turret_loadout([])
+	weapon_tiers = CombatCatalog.default_weapon_tiers()
 
 
 func _ready() -> void:
@@ -464,7 +466,11 @@ func armed_hardpoints() -> Array[Dictionary]:
 
 
 func active_weapon() -> Dictionary:
-	return CombatCatalog.WEAPONS[group_weapon(selected_group)]
+	return get_weapon_spec(group_weapon(selected_group))
+
+
+func get_weapon_spec(weapon_id: StringName) -> Dictionary:
+	return CombatCatalog.weapon_spec(weapon_id, int(weapon_tiers.get(String(weapon_id), 1)))
 
 
 func select_weapon(slot_or_id: Variant) -> bool:
@@ -605,6 +611,10 @@ func apply_fit(fit: Dictionary, refill: bool = true) -> void:
 		set_turret_loadout(fit.get("turrets", []) as Array)
 	else:
 		set_turret_loadout(turret_loadout)
+	if fit.has("weapon_tiers") and fit.get("weapon_tiers") is Dictionary:
+		weapon_tiers = (fit.get("weapon_tiers") as Dictionary).duplicate(true)
+	elif weapon_tiers.is_empty():
+		weapon_tiers = CombatCatalog.default_weapon_tiers()
 	if refill:
 		repair()
 

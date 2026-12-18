@@ -90,6 +90,7 @@ var ship_id: String = "kestrel"
 var upgrades: Dictionary = {}
 var weapon_loadout: Array[Dictionary] = []
 var weapon_inventory: Dictionary = {}
+var weapon_tiers: Dictionary = {}
 var turret_loadout: Array[String] = []
 var turret_cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var reputation: Dictionary = {}
@@ -496,6 +497,7 @@ func start_new_career(_from_title: bool = false) -> void:
 	upgrades = {}
 	weapon_loadout = CareerCatalog.default_loadout(ship_id)
 	weapon_inventory = {}
+	weapon_tiers = CombatCatalog.default_weapon_tiers()
 	turret_loadout.clear()
 	for _turret_index: int in CareerCatalog.turret_socket_count(ship_id):
 		turret_loadout.append("")
@@ -1942,6 +1944,7 @@ func _apply_career_fit(refill: bool = true) -> void:
 	var fit: Dictionary = CareerCatalog.compute_fit(ship_id, upgrades)
 	fit["hardpoints"] = weapon_loadout.duplicate(true)
 	fit["turrets"] = turret_loadout.duplicate()
+	fit["weapon_tiers"] = weapon_tiers.duplicate(true)
 	player.apply_fit(fit, refill)
 
 
@@ -1979,6 +1982,43 @@ func base_buy_weapon(weapon_id: String) -> bool:
 	credits -= price
 	var key: String = String(StringName(weapon_id))
 	weapon_inventory[key] = int(weapon_inventory.get(key, 0)) + 1
+	save_career()
+	return true
+
+
+func base_upgrade_weapon(weapon_id: String) -> bool:
+	if state != "docked":
+		return false
+	var wid: StringName = StringName(weapon_id)
+	if not CombatCatalog.WEAPONS.has(wid):
+		return false
+	var key: String = String(wid)
+	var current_tier: int = clampi(int(weapon_tiers.get(key, 1)), 1, CombatCatalog.WEAPON_MAX_TIER)
+	var cost: int = CombatCatalog.weapon_upgrade_cost(wid, current_tier)
+	if cost < 0 or credits < cost:
+		return false
+	credits -= cost
+	weapon_tiers[key] = current_tier + 1
+	_apply_career_fit(false)
+	save_career()
+	return true
+
+
+func base_sell_weapon(weapon_id: String) -> bool:
+	if state != "docked":
+		return false
+	var wid: StringName = StringName(weapon_id)
+	if not CombatCatalog.WEAPONS.has(wid):
+		return false
+	var key: String = String(wid)
+	var count: int = int(weapon_inventory.get(key, 0))
+	if count <= 0:
+		return false
+	credits += CombatCatalog.weapon_sell_price(wid)
+	if count <= 1:
+		weapon_inventory.erase(key)
+	else:
+		weapon_inventory[key] = count - 1
 	save_career()
 	return true
 
@@ -2085,6 +2125,7 @@ func save_career() -> bool:
 		"upgrades": upgrades.duplicate(),
 		"weapon_loadout": weapon_loadout.duplicate(true),
 		"weapon_inventory": weapon_inventory.duplicate(),
+		"weapon_tiers": weapon_tiers.duplicate(),
 		"turret_loadout": turret_loadout.duplicate(),
 		"shield_batteries": player.shield_batteries,
 		"nanobots": player.nanobots,
@@ -2180,6 +2221,12 @@ func _load_career() -> bool:
 			var overflow_turret: String = String((saved_turrets as Array)[turret_index])
 			if CombatCatalog.WEAPONS.has(StringName(overflow_turret)):
 				weapon_inventory[overflow_turret] = int(weapon_inventory.get(overflow_turret, 0)) + 1
+	weapon_tiers = CombatCatalog.default_weapon_tiers()
+	var saved_tiers: Variant = data.get("weapon_tiers", {})
+	if saved_tiers is Dictionary:
+		for weapon_id: StringName in CombatCatalog.WEAPON_ORDER:
+			var weapon_key: String = String(weapon_id)
+			weapon_tiers[weapon_key] = clampi(int((saved_tiers as Dictionary).get(weapon_key, 1)), 1, CombatCatalog.WEAPON_MAX_TIER)
 	reputation = CareerCatalog.START_REPUTATION.duplicate(true)
 	for faction: String in CareerCatalog.FACTION_ORDER:
 		reputation[faction] = clampf(float((data.get("reputation", {}) as Dictionary).get(faction, reputation[faction])), -1.0, 1.0)
@@ -2492,7 +2539,7 @@ func _update_turrets(delta: float) -> void:
 		if socket_index < 0 or socket_index >= turret_cooldowns.size() or turret_cooldowns[socket_index] > 0.0:
 			continue
 		var turret_weapon: StringName = row["weapon"]
-		var tr_spec: Dictionary = CombatCatalog.WEAPONS[turret_weapon]
+		var tr_spec: Dictionary = player.get_weapon_spec(turret_weapon)
 		var origin: Vector3 = row["muzzle"]
 		if player.global_position.distance_to(aim_target.global_position) > float(tr_spec["range"]) * TURRET_RANGE_SCALE:
 			continue
@@ -2533,7 +2580,7 @@ func _fire_primary() -> void:
 	var weapon_spec: Dictionary = player.active_weapon()
 	var volley_cost: float = 0.0
 	for row: Dictionary in armed:
-		volley_cost += float(CombatCatalog.WEAPONS[row["weapon"]]["power"])
+		volley_cost += float(player.get_weapon_spec(row["weapon"])["power"])
 	if player.weapon_energy < volley_cost:
 		if _energy_notice_cooldown <= 0.0:
 			_energy_notice_cooldown = 1.2
@@ -2547,7 +2594,7 @@ func _fire_primary() -> void:
 	var tint: Color = weapon_spec["color"]
 	for row: Dictionary in armed:
 		var gun_weapon: StringName = row["weapon"]
-		var gun_spec: Dictionary = CombatCatalog.WEAPONS[gun_weapon]
+		var gun_spec: Dictionary = player.get_weapon_spec(gun_weapon)
 		if not player.consume_weapon_energy(float(gun_spec["power"])):
 			break
 		var origin: Vector3 = row["muzzle"]
@@ -3590,6 +3637,19 @@ func _run_capture() -> void:
 			base_buy_ship("aegis")
 			leave_base()
 			await _wait_physics_frames(14)
+		"grades":
+			start_game(false)
+			await _wait_physics_frames(6)
+			credits = 50000
+			_enter_base("kepler7")
+			abandon_active_mission()
+			base_buy_weapon("tachyon")
+			base_upgrade_weapon("photon")
+			base_upgrade_weapon("photon")
+			base_menu._set_tab("equipment")
+			await _wait_process_frames(10)
+			base_menu._scroll.scroll_vertical = 600
+			await _wait_process_frames(14)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

@@ -283,7 +283,7 @@ func _draw_credits(w: float) -> void:
 	var weapon_spec: Dictionary = player.active_weapon()
 	var armed_count: int = player.armed_hardpoints().size()
 	var weapon_color: Color = weapon_spec["ui_color"] if armed_count > 0 else Color(MUTED)
-	var weapon_title: String = "主炮 [%d] %s ×%d" % [player.selected_group + 1, CombatCatalog.weapon_display(player.selected_weapon), armed_count] if armed_count > 0 else "主炮 [%d] 空槽" % (player.selected_group + 1)
+	var weapon_title: String = "主炮 [%d] %s %s ×%d" % [player.selected_group + 1, CombatCatalog.weapon_display(player.selected_weapon), CombatCatalog.weapon_grade_label(int(player.weapon_tiers.get(String(player.selected_weapon), 1))), armed_count] if armed_count > 0 else "主炮 [%d] 空槽" % (player.selected_group + 1)
 	_text(Vector2(left, 130.0), weapon_title, 15, weapon_color, font_bold, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 	if armed_count > 0:
 		_text(Vector2(left, 149.0), "船体 %.1f  ·  护盾 %.1f  ·  耗电 %.1f/发" % [

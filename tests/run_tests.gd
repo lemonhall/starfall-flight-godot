@@ -211,6 +211,14 @@ func _test_career_catalog() -> void:
 	var kestrel_slots: Array[Dictionary] = CareerCatalog.default_loadout("kestrel")
 	_check(String(kestrel_slots[0]["weapon"]) == "photon" and int(kestrel_slots[0]["group"]) == 0 and String(kestrel_slots[1]["weapon"]) == "photon" and int(kestrel_slots[2]["group"]) == 1 and String(kestrel_slots[2]["weapon"]) == "pulse" and String(kestrel_slots[6]["weapon"]) == "tachyon" and int(kestrel_slots[6]["group"]) == 3, "Kestrel default preserves twin Photon/Pulse/Particle/Tachyon in groups 1–4")
 	_check(CombatCatalog.weapon_price(CombatCatalog.PHOTON) == 1200 and CombatCatalog.weapon_price(CombatCatalog.PULSE) == 1800 and CombatCatalog.weapon_price(CombatCatalog.PARTICLE) == 2400 and CombatCatalog.weapon_price(CombatCatalog.TACHYON) == 3600, "four gun models have distinct shop prices")
+	var photon_t1: Dictionary = CombatCatalog.weapon_spec(CombatCatalog.PHOTON, 1)
+	var photon_t2: Dictionary = CombatCatalog.weapon_spec(CombatCatalog.PHOTON, 2)
+	var photon_t10: Dictionary = CombatCatalog.weapon_spec(CombatCatalog.PHOTON, 10)
+	_check(_near(float(photon_t1["hull_damage"]), 6.0) and _near(float(photon_t1["shield_damage"]), 3.0) and _near(float(photon_t1["power"]), 1.2) and int(photon_t1["tier"]) == 1, "Mk I weapon spec exactly preserves the old combat baseline")
+	_check(_near(float(photon_t2["hull_damage"]), 7.5) and _near(float(photon_t2["shield_damage"]), 3.75) and _near(float(photon_t2["power"]), 1.296) and _near(float(photon_t2["range"]), 721.0) and _near(float(photon_t2["speed"]), 673.2) and int(photon_t2["tier"]) == 2, "Mk II scales hull/shield damage +25%, power +8%, range +3%, speed +2%")
+	_check(_near(float(photon_t10["hull_damage"]), 6.0 * (1.0 + 0.25 * 9.0)) and _near(float(photon_t10["shield_damage"]), 3.0 * 3.25) and _near(float(photon_t10["power"]), 1.2 * (1.0 + 0.08 * 9.0)) and _near(float(photon_t10["refire"]), 8.33 * (1.0 + 0.02 * 9.0)) and int(photon_t10["tier"]) == 10, "Mk X reaches 3.25x damage, 1.72x power, 1.18x refire")
+	_check(CombatCatalog.weapon_upgrade_cost(CombatCatalog.PHOTON, 1) == 420 and CombatCatalog.weapon_upgrade_cost(CombatCatalog.PHOTON, 2) == 720 and CombatCatalog.weapon_upgrade_cost(CombatCatalog.PHOTON, 10) == -1 and CombatCatalog.weapon_upgrade_cost(CombatCatalog.TACHYON, 1) == 1260, "weapon Mk upgrade costs grow by tier and stop at Mk X")
+	_check(CombatCatalog.weapon_sell_price(CombatCatalog.PHOTON) == 720 and CombatCatalog.weapon_sell_price(CombatCatalog.PULSE) == 1080 and CombatCatalog.weapon_sell_price(CombatCatalog.PARTICLE) == 1440 and CombatCatalog.weapon_sell_price(CombatCatalog.TACHYON) == 2160 and CombatCatalog.weapon_grade_label(1) == "Mk I" and CombatCatalog.weapon_grade_label(10) == "Mk X", "inventory guns sell back for 60% of purchase price with Mk I–X labels")
 	var tier1_trial: Dictionary = CareerCatalog.endgame_mission(1)
 	var tier12_trial: Dictionary = CareerCatalog.endgame_mission(12)
 	_check(String(tier1_trial["type"]) == "endgame" and bool(tier1_trial["is_endgame"]) and int(tier1_trial["required"]) == 10 and int(tier1_trial["wave"]) == 1 and int(tier1_trial["wave_count"]) == 3 and String(tier1_trial["issuer_station"]) == "zenith_spire" and (tier1_trial["slots"] as Array).size() == 5, "endgame Echo Rift mission defines a three-wave 10-kill Zenith trial")
@@ -377,6 +385,7 @@ func _test_runtime() -> void:
 	await _test_frontier_expansion(game, player)
 	await _test_endgame_trial(game, player)
 	await _test_hull_families(game, player)
+	await _test_weapon_grades_and_sellback(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -2185,3 +2194,79 @@ func _test_hull_families(game: Node, player: PlayerShip) -> void:
 	_check(visual.get_node_or_null("FlagshipHalo0") != null and visual.get_node_or_null("FlagshipHalo2") != null and visual.get_node_or_null("FlagshipFinL") != null and visual.get_node_or_null("FlagshipArmorR") != null and visual.get_node_or_null("CargoDorsal") == null, "Aegis flagship kit adds three halo rings, armor shoulders and tall fins")
 	_check(player.hardpoints.size() == 12 and player.turret_loadout.size() == 4 and int((game.get("weapon_loadout") as Array).size()) == 12, "flagship purchase also resizes hardpoints to 12 and turret sockets to 4")
 	_check(bool(game.call("base_buy_ship", "kestrel")) and player.visual.get_node_or_null("FlagshipHalo0") == null and player.visual.get_node_or_null("MuzzleL") != null and player.hardpoints.size() == 8 and player.turret_loadout.size() == 1, "trading back to Kestrel restores interceptor baseline geometry and 8/1 sockets")
+
+
+func _test_weapon_grades_and_sellback(game: Node, player: PlayerShip) -> void:
+	print("-- weapon Mk I–X grades: upgrade costs, scaled live bolts, inventory sellback, persistence")
+	game.call("start_game", false)
+	await physics_frame
+	_check(int((game.get("weapon_tiers") as Dictionary).get("photon", 0)) == 1 and int((game.get("weapon_tiers") as Dictionary).get("tachyon", 0)) == 1 and int(player.weapon_tiers.get("photon", 0)) == 1, "new career starts with all four gun families at Mk I")
+	_check(_near(float(player.active_weapon()["hull_damage"]), 6.0) and _near(float(player.active_weapon()["power"]), 1.2), "Mk I live active_weapon preserves Photon baseline damage and power")
+	var base_menu: BaseMenu = game.get("base_menu")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	_check(bool(game.call("abandon_active_mission")), "abandon intro to visit weapon shop")
+	game.set("credits", 50000)
+	_check(not bool(game.call("base_sell_weapon", "photon")) and int(game.get("credits")) == 50000, "selling a gun with zero inventory is refused without credit change")
+	_check(bool(game.call("base_buy_weapon", "photon")) and int(game.get("credits")) == 48800 and int((game.get("weapon_inventory") as Dictionary).get("photon", 0)) == 1, "buy a Photon gun for 1200 into inventory")
+	_check(bool(game.call("base_sell_weapon", "photon")) and int(game.get("credits")) == 49520 and not (game.get("weapon_inventory") as Dictionary).has("photon"), "selling back one Photon gun refunds 60% (720 CR) and removes it from inventory")
+	base_menu._set_tab("equipment")
+	await process_frame
+	base_menu._on_buy_weapon("tachyon")
+	_check(int((game.get("weapon_inventory") as Dictionary).get("tachyon", 0)) == 1 and base_menu._status.text.contains("已购入") and int(game.get("credits")) == 45920, "equipment shop buys Tachyon into inventory with status message")
+	base_menu._on_sell_weapon("tachyon")
+	_check(not (game.get("weapon_inventory") as Dictionary).has("tachyon") and int(game.get("credits")) == 48080 and base_menu._status.text.contains("已卖回"), "equipment sell-back button refunds Tachyon 2160 CR and updates status")
+	var credits_before: int = int(game.get("credits"))
+	_check(bool(game.call("base_upgrade_weapon", "photon")) and int(game.get("credits")) == credits_before - 420 and int((game.get("weapon_tiers") as Dictionary).get("photon", 0)) == 2 and int(player.weapon_tiers.get("photon", 0)) == 2, "T1→T2 Photon upgrade costs 420 CR and updates live ship weapon tiers")
+	_check(_near(float(player.active_weapon()["hull_damage"]), 7.5) and _near(float(player.active_weapon()["power"]), 1.296), "live active_weapon now reports scaled Mk II Photon values")
+	_check(not bool(game.call("base_upgrade_weapon", "unknown_gun")), "unknown gun upgrade is rejected without change")
+	base_menu._on_upgrade_weapon("pulse")
+	_check(int((game.get("weapon_tiers") as Dictionary).get("pulse", 0)) == 2 and base_menu._status.text.contains("已强化") and int(player.weapon_tiers.get("pulse", 0)) == 2, "equipment upgrade button buys Mk II Pulse with status text and syncs to ship")
+	game.set("credits", 50000)
+	var upgrades_done: int = 2
+	while int((game.get("weapon_tiers") as Dictionary).get("photon", 1)) < 10:
+		_check(bool(game.call("base_upgrade_weapon", "photon")), "upgrade Photon toward Mk X (%d/8)" % upgrades_done)
+		upgrades_done += 1
+		if upgrades_done > 12:
+			break
+	_check(int((game.get("weapon_tiers") as Dictionary).get("photon", 0)) == 10 and _near(float(player.active_weapon()["hull_damage"]), 19.5), "Photon reaches Mk X with 3.25x hull damage (19.5)")
+	credits_before = int(game.get("credits"))
+	_check(not bool(game.call("base_upgrade_weapon", "photon")) and int(game.get("credits")) == credits_before and int((game.get("weapon_tiers") as Dictionary).get("photon", 0)) == 10, "Mk X is max tier; further upgrade is refused without charge")
+	game.call("leave_base")
+	await physics_frame
+	_check(game.get("state") == "playing" and player.selected_group == 0, "leaving Kepler free-flies with Mk X Photon on group 1")
+	var bolts_before: int = (game.get("_friendly_bolts") as Array).size()
+	var shots_before: int = int(game.get("shots_fired"))
+	game.set("_primary_cooldown", 0.0)
+	player.weapon_energy = 100.0
+	game.call("_fire_primary")
+	var scaled_shot_count: int = 0
+	var scaled_speed: float = 0.0
+	for bolt: Dictionary in (game.get("_friendly_bolts") as Array).slice(bolts_before):
+		if String(bolt.get("family", "")) == "photon":
+			scaled_shot_count += 1
+			scaled_speed = (bolt["velocity"] as Vector3).length()
+			_check(_near(float(bolt["hull_damage"]), 19.5) and _near(float(bolt["shield_damage"]), 9.75), "Mk X live bolt carries scaled hull 19.5 and shield 9.75 damage")
+	_check(scaled_shot_count == 2 and int(game.get("shots_fired")) == shots_before + 2 and _near(scaled_speed, 660.0 * 1.18, 0.01), "two Mk X Photon bolts fire at scaled 778.8 speed")
+	_check(_near(player.weapon_energy, 100.0 - 2.0 * 1.2 * 1.72, 0.01), "Mk X twin volley consumes scaled power 4.128 instead of baseline 2.4")
+
+	# Persist weapon Mk tiers and restore old-save defaults.
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	var temp_path: String = "user://starfall_test_weapon_tiers_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	var expected_tiers: Dictionary = (game.get("weapon_tiers") as Dictionary).duplicate(true)
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes weapon_tiers")
+	game.set("weapon_tiers", CombatCatalog.default_weapon_tiers())
+	_check(bool(game.call("_load_career")) and (game.get("weapon_tiers") as Dictionary) == expected_tiers and (player.weapon_tiers as Dictionary) == expected_tiers, "load restores exact Mk grade map into Game and live PlayerShip")
+	_check(_near(float(player.active_weapon()["hull_damage"]), 19.5) and int((game.get("weapon_tiers") as Dictionary).get("pulse", 0)) == 2, "loaded ship keeps Mk X Photon and Mk II Pulse stats")
+	var old_file: FileAccess = FileAccess.open(temp_path, FileAccess.WRITE)
+	old_file.store_string(JSON.stringify({"version": 1, "credits": 7777, "ship_id": "kestrel", "last_station_id": "kepler7"}))
+	old_file.close()
+	_check(bool(game.call("_load_career")) and (game.get("weapon_tiers") as Dictionary) == CombatCatalog.default_weapon_tiers() and _near(float(player.active_weapon()["hull_damage"]), 6.0), "old v1 save without weapon_tiers defaults to Mk I and baseline Photon stats")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))

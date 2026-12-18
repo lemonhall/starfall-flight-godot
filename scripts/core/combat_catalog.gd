@@ -25,6 +25,7 @@ const WEAPON_PRICES: Dictionary = {
 	PARTICLE: 2400,
 	TACHYON: 3600,
 }
+const WEAPON_MAX_TIER: int = 10
 const MISSILE_ORDER: Array[StringName] = [JAVELIN, ERASER, STALKER]
 
 const POWER_REGEN: float = 16.0
@@ -201,6 +202,46 @@ static func weapon_display(weapon_id: StringName) -> String:
 
 static func weapon_price(weapon_id: StringName) -> int:
 	return int(WEAPON_PRICES.get(weapon_id, 0))
+
+
+static func weapon_grade_label(tier: int) -> String:
+	var labels: Array[String] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+	return "Mk " + labels[clampi(tier, 1, WEAPON_MAX_TIER) - 1]
+
+
+static func weapon_spec(weapon_id: StringName, tier: int = 1) -> Dictionary:
+	var base: Dictionary = WEAPONS.get(weapon_id, {})
+	if base.is_empty():
+		return {}
+	var working_tier: int = clampi(tier, 1, WEAPON_MAX_TIER)
+	var steps: float = float(working_tier - 1)
+	var result: Dictionary = base.duplicate(true)
+	result["tier"] = working_tier
+	result["hull_damage"] = float(base["hull_damage"]) * (1.0 + 0.25 * steps)
+	result["shield_damage"] = float(base["shield_damage"]) * (1.0 + 0.25 * steps)
+	result["power"] = float(base["power"]) * (1.0 + 0.08 * steps)
+	result["refire"] = float(base["refire"]) * (1.0 + 0.02 * steps)
+	result["speed"] = float(base["speed"]) * (1.0 + 0.02 * steps)
+	result["range"] = float(base["range"]) * (1.0 + 0.03 * steps)
+	return result
+
+
+static func weapon_upgrade_cost(weapon_id: StringName, current_tier: int) -> int:
+	if not WEAPONS.has(weapon_id) or current_tier >= WEAPON_MAX_TIER:
+		return -1
+	var price: float = float(WEAPON_PRICES.get(weapon_id, 0))
+	return maxi(1, int(round(price * (0.35 + 0.25 * float(maxi(1, current_tier) - 1)))))
+
+
+static func weapon_sell_price(weapon_id: StringName) -> int:
+	return int(round(float(WEAPON_PRICES.get(weapon_id, 0)) * 0.6))
+
+
+static func default_weapon_tiers() -> Dictionary:
+	var tiers: Dictionary = {}
+	for weapon_id: StringName in WEAPON_ORDER:
+		tiers[String(weapon_id)] = 1
+	return tiers
 
 
 static func missile_display(missile_id: StringName) -> String:
