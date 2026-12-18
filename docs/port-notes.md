@@ -73,7 +73,7 @@
 
 ## 验证与已知边界
 
-- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.11.0 当前结果：单元 + 场景 **1782 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.10武器Mk轮1765、v2.9舰体轮1729、v2.8终局轮1698、v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
+- `tests/run_tests.gd` 是可重复的断言测试，覆盖纯数学和真实场景；`tests/playthrough.gd` 是使用真实控制、AI 和弹道的无头自动通关。v2.12.0 当前结果：单元 + 场景 **1877 项全过**；自动通关（intro 3 机）`victory`，3/3击毁，2900 CR，shots 136 / hits 115 / accuracy 84.6%，37.5 秒航时，wall_frames1876。v2.11通缉轮1782、v2.10武器Mk轮1765、v2.9舰体轮1729、v2.8终局轮1698、v2.7扩容轮1668、v2.6炮塔轮1292、v2.5硬点轮1249、v2.4活世界轮1194、v2.3任务轮1168、v2.2经济轮1086、v2.1旅行轮1057、v2.0星系轮1036、v1.2生涯轮269项。
 - 战斗回归覆盖：三种盾型对 Photon/Particle/Pulse 的 ±20% 现实节点伤害、护盾不溢出船体、Pulse 船伤1.0、125点盾被多发 Pulse 打破、玩家护盾离线后直伤船体、8s 重启、F电池+55/上线、G纳米机器人+35、满值不浪费、PULSE 持续32/s耗电（净16/s）约6.25s打空后停火/回充/换炮不重置、压手动 lead 命中、光标偏200px不中、24°离轴目标光标汇聚命中、Eraser EMP破盾不伤船后Javelin击杀、库存不串、来袭导弹丢失制导/无目标不扣（v1.1当时靠港补满，v1.2改为装备商付费补给/维修）。细节与实测数字在 [combat-design.md](combat-design.md)。
 - `run_tests.ps1` 走 `tools/run_godot.ps1` 超时安全启动器：每一步 stdout/stderr 落盘，脚本退出后检查 `.log` 与 `.log.err` 中的 `ERROR|Parse Error|SCRIPT ERROR`。参数顺序固定为引擎参数（`--headless --fixed-fps 60 --script ...`）在 `--` 前，游戏参数在 `--` 后。默认用 60 fps 的 process 配 50 Hz 物理，覆盖渲染/物理拍频。
 - 截图通过 `-- --capture=<png> --capture-mode=<title|help|flight|combat|pause|victory|dead>` 生成；`combat` 模式会把场景摆到进近航道以稳定构图，不会改变正常游玩流程。
@@ -254,3 +254,13 @@
 - BaseMenu._render_bar通缉档案行/本地通缉缴罚金行+按钮; `_on_clear_wanted` status/refresh；capture wanted(Kepler bar credits5000+ofa2)、patrol_ship(离港把玩家置于faction_patrols[0]前方105m展示移动艇)；
 - 测试：纯wanted_clear_cost；旧活世界scan test适配（确认查获通缉1→清零→clean）；新`_test_wanted_patrols`全流程（见README/文档）；1782断言0失败；bot仍3/3/2900CR/136/115/84.6%/37.5s；29张1440x900窗口图（新增wanted/patrol_ship+27重拍）；本地exe冒烟`--capture-mode=wanted`；exe不上传/无release，tag v2.11.0。
 - 下一轮（11/12）：导弹硬点/逐弹种挂载或炮塔专属型号/平衡QA等聚焦收尾；第12轮全量总复盘/最终验收/文档收束。
+
+## 逐船导弹挂架（v2.12.0）
+
+完整规则/实现/验收见 [missile-racks-design.md](missile-racks-design.md)，复盘见 [alignment-review.md](alignment-review.md)：
+
+- CareerCatalog.SHIP_MISSILE_SLOTS（21船2/3：8艘2挂架Swift/Mule/Clydesdale/Courier/Prospector/Hermes/Packhorse/Hauler；13艘3挂架其余）/missile_slot_count/default_missile_loadout(defaults [javelin,eraser,stalker]按槽；Kestrel三槽旧顺序；Swift两槽[javelin,eraser])。
+- Game missile_loadout/selected_missile_slot；start_new_career默认slot0；_resize_loadout_for_ship换船保留旧挂架前缀去重、默认补齐到目标槽数、多余丢弃、selected_slot0/selected=首槽；base_cycle_missile_slot(docked、有效槽，按MISSILE_ORDER找未装候选替换并save；3槽已满无替代false)；_select_missile_slot(slot)读missile_loadout[slot]/设selected_slot+selected_missile，越界拒；HudView missile_slot=selected_missile_slot+5；save/load missile_loadout（校验MISSILES、旧档/缺字段默认、按槽数补齐、slot0）；_fire_missile沿用selected_missile共享弹药。
+- BaseMenu._render_equipment导弹挂架区（逐槽按键[slot+5]/型号/弹药当前上限/船体护盾伤害/追踪/最高速/备注 + 切换型号按钮，3槽全齐禁用）；_on_cycle_missile_slot中文status+refresh；capture mode missiles（买Swift，装备商scroll100000展示导弹挂架、切换型号启用）；纯21船槽/默认/合法/数量/Kestrel与Swift顺序；runtime _test_missile_racks完整（Kestrel三槽旧键6/7、Swift两槽键6 Easer/键7拒、装备商切Stalker/Eraser status、无效slot拒、买回Kestrel补Javelin、3槽无替代、再买Swift切Javelin、save覆盖load exact、旧v1 default三槽）。
+- 验收：1877断言0失败（v2.11 1782+95新）；bot仍3/3/2900CR/136/115/84.6%/37.5s；30张1440x900窗口图（29重拍+新增missiles.png）；本地exe冒烟`--capture-mode=missiles`；exe不上传/无release，tag v2.12.0。
+- 下一轮（12/12最终）：全量对照复盘/最终验收/文档计数交叉核对/最终import+full tests+bot+exe smoke+远端/main/tag/无Release检查。

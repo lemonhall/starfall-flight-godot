@@ -49,6 +49,11 @@ const SHIP_FAMILIES: Dictionary = {
 	"mule": "freighter", "clydesdale": "freighter", "courier": "freighter", "prospector": "freighter", "packhorse": "freighter", "caravan": "freighter", "hauler": "freighter", "leviathan": "freighter",
 	"aegis": "flagship", "eidolon": "flagship",
 }
+const SHIP_MISSILE_SLOTS: Dictionary = {
+	"kestrel": 3, "swift": 2, "talon": 3, "peregrine": 3, "mule": 2, "warden": 3, "clydesdale": 2,
+	"courier": 2, "raptor": 3, "prospector": 2, "tempest": 3, "hermes": 2, "packhorse": 2,
+	"caravan": 3, "lancer": 3, "hauler": 2, "nova": 3, "aegis": 3, "leviathan": 3, "specter": 3, "eidolon": 3,
+}
 const SHIPS: Dictionary = {
 	"kestrel": {
 		"name": "KESTREL-IX", "role": "护航截击机", "class": "轻型战机",
@@ -478,6 +483,18 @@ static func ship_family_label(family: String) -> String:
 			return "旗舰架构 / FLAGSHIP FRAME"
 		_:
 			return "截击机架构 / INTERCEPTOR FRAME"
+
+
+static func missile_slot_count(ship_id: String) -> int:
+	return int(SHIP_MISSILE_SLOTS.get(ship_id, 3))
+
+
+static func default_missile_loadout(ship_id: String) -> Array[String]:
+	var defaults: Array[String] = ["javelin", "eraser", "stalker"]
+	var result: Array[String] = []
+	for slot_index: int in missile_slot_count(ship_id):
+		result.append(defaults[slot_index % defaults.size()])
+	return result
 
 
 static func default_loadout(ship_id: String) -> Array[Dictionary]:

@@ -164,3 +164,16 @@
 **复盘（v2.11 后，剩余第11–12轮）：**
 
 - 系统清单越来越完整；剩余缺口主要是导弹硬点/逐弹挂载、炮塔专属型号/独立Mk、逐船完全独立模型、商船运输/护航、NPC对白/多人等。第11轮（下一轮）应做一轮聚焦的装备/玩法收尾（例如**导弹硬点与逐弹种挂载/或炮塔专属型号**）和必要平衡/QA，不引入新的大系统；第12轮做全量总复盘：对照原版逐项盘点已做/简化/未做、复核README/所有设计文档/截图、最终import/full tests/bot/exe smoke/构建/发布核验，并诚实判断goal状态（很可能仍不能称“完整原作”但持续目标可由轮次上限收束）。P2 engine-kill/漂移/水雷/巡航干扰弹/NPC对白/多人保持。
+
+## v2.12 逐船导弹挂架轮 — 做了什么 / 复盘后剩什么
+
+**做了（v2.11 复盘最后聚焦装备轮）：**
+
+- **逐船2/3个导弹挂架**：`CareerCatalog.SHIP_MISSILE_SLOTS`（21船全声明）；2挂架8艘（Swift/Mule/Clydesdale/Courier/Prospector/Hermes/Packhorse/Hauler），3挂架13艘（Kestrel/Peregrine/Aegis等）。`default_missile_loadout(ship_id)`：Kestrel `[javelin,eraser,stalker]` 保持旧键5/6/7完全一致；2挂架默认`[javelin,eraser]`；3挂架默认装齐3种。新 Game `missile_loadout:Array[String]`/`selected_missile_slot`。
+- **按键槽/发射按挂载**：`_select_missile_slot(slot)`从`missile_loadout[slot]`取型号并设selected_missile/selected_slot（HUD副武器`[slot+5]`）；2挂架船按7拒绝不改变当前；`_fire_missile`沿用选中型号共享弹药库存/计数。换船`_resize_loadout_for_ship`保留旧前缀去重、默认补齐到新船槽数、过多截断、重置slot0（Kestrel3→Swift2保留[Javelin,Eraser]；Swift2→Kestrel3保留两型+补缺失Javelin）。`base_cycle_missile_slot(index)`只在docked、有效槽，按MISSILE_ORDER找未装在别的槽的下一型号替换并保存；3挂架满三型按钮禁用无替代；2挂架可把某槽换为第三个型号。BaseMenu装备商新增“导弹挂架 // MISSILE PYLONS”区（槽/按键/型号/弹药/伤害/追踪/最高速/备注/切换型号按钮，中文status）。save/load `missile_loadout`（校验型号、按槽数补齐、旧档按船默认；换装后持久）；截图 `missiles.png` Swift两挂架Javelin6/6、Eraser3/3、切换按钮启用。
+- **实测**：纯21船槽数/默认loadout/型号合法/8与13数量/Kestrel与Swift顺序；runtime `_test_missile_racks`完整（Kestrel新档三槽选键6/7、买Swift后2槽slot0/键6/Eraser/键7拒、equipment切Stalker/Eraser status、无效槽拒、买回Kestrel补Javelin、3槽无替代、Swift再买切换Javelin、保存覆盖后load精确恢复、旧v1默认三槽）。全量 **1877断言0失败**（v2.11 1782+95）；bot仍3/3/2900CR/136/115/84.6%/37.5s；**30图1440x900**；本地exe冒烟；tag v2.12.0。详见 [missile-racks-design.md](missile-racks-design.md)。
+- **仍简化**：挂架是2/3上限差异而非每船专属发射器模型；无逐挂架独立弹仓/装填（仍共享missile_stock按型号）；不能在装备商买卖发射架硬件，只切换已有3种导弹组合；没有新导弹型号/鱼雷/水雷/巡航干扰弹；没有逐挂架发射位/冷却；3挂架船默认全装无换装选择；无逐型号升级。
+
+**复盘（v2.12 后，只剩第12轮最终收束）：**
+
+- 十二轮已经覆盖：飞行/战斗/三幕原创主线、星系/基地航行、巡航/贸易航道、动态经济、6任务形状、硬点/多火控组、自动炮塔、12星域/48基地、终局T1–T12、4舰体架构、武器Mk I–X/卖回、通缉/机动巡逻艇/缴罚金、逐船导弹挂架。与原版相比仍为原创程序化的“系统结构近似”，不是内容/资产等价：无原版剧情/地图/模型/音效/对白/多人；逐船完整模型、炮塔专属型号、商船运输/护航、NPC对话/过场、engine-kill/漂移/水雷/巡航干扰弹等仍缺或简化。**第12轮（最终）**：逐项对齐最终复盘与goal核验（是否可诚实complete/仍active由最终证据与持久目标状态决定）、README/所有文档/计数/旧档说明交叉复核、全量测试/bot/import/截图/exe smoke/远端tag/main/无Release/exe不上传证据，并发布v2.13.0最终版；不再新增系统，避免在收束轮扩大未验证面。

@@ -80,6 +80,8 @@ var credits: int = START_CREDITS
 var mission_time: float = 0.0
 var missile_stock: Dictionary = {}
 var selected_missile: StringName = CombatCatalog.JAVELIN
+var missile_loadout: Array[String] = []
+var selected_missile_slot: int = 0
 var countermeasures: int = CombatCatalog.MAX_COUNTERMEASURES
 var max_countermeasures: int = CombatCatalog.MAX_COUNTERMEASURES
 var shots_fired: int = 0
@@ -551,6 +553,8 @@ func start_new_career(_from_title: bool = false) -> void:
 	_reset_market_state()
 	missile_stock = CombatCatalog.default_missile_stock()
 	selected_missile = CombatCatalog.JAVELIN
+	missile_loadout = CareerCatalog.default_missile_loadout(ship_id)
+	selected_missile_slot = 0
 	max_countermeasures = CombatCatalog.MAX_COUNTERMEASURES
 	countermeasures = max_countermeasures
 	player.reset_state(Transform3D.IDENTITY, 0.0)
@@ -2127,6 +2131,20 @@ func _resize_loadout_for_ship(new_ship_id: String) -> void:
 			weapon_inventory[turret_weapon] = int(weapon_inventory.get(turret_weapon, 0)) + 1
 	if turret_loadout.size() > target_turrets:
 		turret_loadout.resize(target_turrets)
+	var target_missiles: int = CareerCatalog.missile_slot_count(new_ship_id)
+	var old_missiles: Array[String] = missile_loadout.duplicate()
+	var next_missiles: Array[String] = []
+	for old_missile: String in old_missiles:
+		if next_missiles.size() < target_missiles and CombatCatalog.MISSILES.has(StringName(old_missile)) and not next_missiles.has(old_missile):
+			next_missiles.append(old_missile)
+	for default_missile: String in CareerCatalog.default_missile_loadout(new_ship_id):
+		if next_missiles.size() >= target_missiles:
+			break
+		if not next_missiles.has(default_missile):
+			next_missiles.append(default_missile)
+	missile_loadout = next_missiles
+	selected_missile_slot = 0
+	selected_missile = StringName(missile_loadout[selected_missile_slot]) if not missile_loadout.is_empty() else CombatCatalog.JAVELIN
 
 
 func base_buy_weapon(weapon_id: String) -> bool:
@@ -2287,6 +2305,7 @@ func save_career() -> bool:
 		"nanobots": player.nanobots,
 		"countermeasures": countermeasures,
 		"missile_stock": stock,
+		"missile_loadout": missile_loadout.duplicate(),
 		"reputation": reputation.duplicate(),
 		"job_serial": job_serial,
 		"missions_completed": missions_completed,
@@ -2442,7 +2461,23 @@ func _load_career() -> bool:
 	for id: StringName in CombatCatalog.MISSILE_ORDER:
 		var saved_stock: Dictionary = data.get("missile_stock", {})
 		missile_stock[id] = clampi(int(saved_stock.get(String(id), int(missile_stock[id]))), 0, int(CombatCatalog.MISSILES[id]["stock"]))
-	selected_missile = CombatCatalog.JAVELIN
+	missile_loadout = []
+	var saved_missile_loadout: Variant = data.get("missile_loadout", [])
+	var missile_slot_count: int = CareerCatalog.missile_slot_count(ship_id)
+	if saved_missile_loadout is Array and not (saved_missile_loadout as Array).is_empty():
+		for slot_index: int in missile_slot_count:
+			var loaded_missile: String = ""
+			if slot_index < (saved_missile_loadout as Array).size():
+				var missile_candidate: String = String((saved_missile_loadout as Array)[slot_index])
+				if CombatCatalog.MISSILES.has(StringName(missile_candidate)):
+					loaded_missile = missile_candidate
+			if loaded_missile.is_empty():
+				loaded_missile = (CareerCatalog.default_missile_loadout(ship_id) as Array)[slot_index]
+			missile_loadout.append(loaded_missile)
+	else:
+		missile_loadout = CareerCatalog.default_missile_loadout(ship_id)
+	selected_missile_slot = 0
+	selected_missile = StringName(missile_loadout[0]) if not missile_loadout.is_empty() else CombatCatalog.JAVELIN
 	player.select_weapon(0)
 	player.visible = true
 	return true
@@ -2812,12 +2847,32 @@ func _select_weapon_slot(slot: int) -> void:
 		audio.play("ui", 1.25, -9.0)
 
 
+func base_cycle_missile_slot(slot_index: int) -> bool:
+	if state != "docked" or slot_index < 0 or slot_index >= missile_loadout.size():
+		return false
+	var current_id: StringName = StringName(missile_loadout[slot_index])
+	var current_index: int = CombatCatalog.MISSILE_ORDER.find(current_id)
+	for offset: int in range(1, CombatCatalog.MISSILE_ORDER.size()):
+		var candidate_id: StringName = CombatCatalog.MISSILE_ORDER[(current_index + offset + CombatCatalog.MISSILE_ORDER.size()) % CombatCatalog.MISSILE_ORDER.size()]
+		var candidate_key: String = String(candidate_id)
+		if missile_loadout.has(candidate_key):
+			continue
+		missile_loadout[slot_index] = candidate_key
+		save_career()
+		return true
+	return false
+
+
 func _select_missile_slot(slot: int) -> void:
 	if state != "playing":
 		return
-	if slot < 0 or slot >= CombatCatalog.MISSILE_ORDER.size():
+	if slot < 0 or slot >= missile_loadout.size():
 		return
-	selected_missile = CombatCatalog.MISSILE_ORDER[slot]
+	var mounted_missile: String = missile_loadout[slot]
+	if not CombatCatalog.MISSILES.has(StringName(mounted_missile)):
+		return
+	selected_missile_slot = slot
+	selected_missile = StringName(mounted_missile)
 	_add_notice("导弹 [%d] %s  ×%d" % [
 		slot + 5, CombatCatalog.missile_display(selected_missile),
 		int(missile_stock.get(selected_missile, 0)),
@@ -3847,6 +3902,17 @@ func _run_capture() -> void:
 			player.flight.throttle = 0.0
 			camera_rig.snap()
 			await _wait_physics_frames(10)
+		"missiles":
+			start_game(false)
+			await _wait_physics_frames(6)
+			credits = 200000
+			_enter_base("kepler7")
+			await _wait_process_frames(4)
+			base_buy_ship("swift")
+			base_menu._set_tab("equipment")
+			await _wait_process_frames(10)
+			base_menu._scroll.scroll_vertical = 100000
+			await _wait_process_frames(14)
 		"gate":
 			start_game(false)
 			await _wait_physics_frames(6)

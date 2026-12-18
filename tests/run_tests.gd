@@ -208,6 +208,20 @@ func _test_career_catalog() -> void:
 		family_counts[family_id] = int(family_counts.get(family_id, 0)) + 1
 		_check(family_id in ["interceptor", "assault", "freighter", "flagship"] and not CareerCatalog.ship_family_label(family_id).is_empty(), "%s maps to a labelled structural hull family (%s)" % [ship_id, family_id])
 	_check(int(family_counts.get("interceptor", 0)) == 4 and int(family_counts.get("assault", 0)) == 7 and int(family_counts.get("freighter", 0)) == 8 and int(family_counts.get("flagship", 0)) == 2, "21 hulls split into 4 interceptor / 7 assault / 8 freighter / 2 flagship families")
+	var missile_count_2: int = 0
+	var missile_count_3: int = 0
+	for ship_id: String in CareerCatalog.SHIP_ORDER:
+		var racks: int = CareerCatalog.missile_slot_count(ship_id)
+		var default_racks: Array[String] = CareerCatalog.default_missile_loadout(ship_id)
+		_check((racks == 2 or racks == 3) and default_racks.size() == racks, "%s declares %d missile pylons with matching default loadout" % [ship_id, racks])
+		for rack_id: String in default_racks:
+			_check(CombatCatalog.MISSILES.has(StringName(rack_id)), "%s default missile %s is a known type" % [ship_id, rack_id])
+		if racks == 2:
+			missile_count_2 += 1
+		else:
+			missile_count_3 += 1
+	_check(missile_count_2 == 8 and missile_count_3 == 13, "missile pylon capacities split 8 two-rack ships / 13 three-rack ships")
+	_check(CareerCatalog.default_missile_loadout("kestrel") == ["javelin", "eraser", "stalker"] and CareerCatalog.default_missile_loadout("swift") == ["javelin", "eraser"], "Kestrel preserves old Javelin/Eraser/Stalker key5–7 order; Swift carries only two racks")
 	var kestrel_slots: Array[Dictionary] = CareerCatalog.default_loadout("kestrel")
 	_check(String(kestrel_slots[0]["weapon"]) == "photon" and int(kestrel_slots[0]["group"]) == 0 and String(kestrel_slots[1]["weapon"]) == "photon" and int(kestrel_slots[2]["group"]) == 1 and String(kestrel_slots[2]["weapon"]) == "pulse" and String(kestrel_slots[6]["weapon"]) == "tachyon" and int(kestrel_slots[6]["group"]) == 3, "Kestrel default preserves twin Photon/Pulse/Particle/Tachyon in groups 1–4")
 	_check(CombatCatalog.weapon_price(CombatCatalog.PHOTON) == 1200 and CombatCatalog.weapon_price(CombatCatalog.PULSE) == 1800 and CombatCatalog.weapon_price(CombatCatalog.PARTICLE) == 2400 and CombatCatalog.weapon_price(CombatCatalog.TACHYON) == 3600, "four gun models have distinct shop prices")
@@ -388,6 +402,7 @@ func _test_runtime() -> void:
 	await _test_hull_families(game, player)
 	await _test_weapon_grades_and_sellback(game, player)
 	await _test_wanted_patrols(game, player)
+	await _test_missile_racks(game, player)
 	game.call("start_game", false)
 	await physics_frame
 	_check(game.get("state") == "playing" and int(game.get("kills")) == 0, "a fresh career resets the intro progress")
@@ -2344,6 +2359,61 @@ func _test_wanted_patrols(game: Node, player: PlayerShip) -> void:
 	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes wanted levels")
 	game.set("wanted", {"ofa": 0, "helios": 0, "frontier": 0})
 	_check(bool(game.call("_load_career")) and (game.get("wanted") as Dictionary) == {"ofa": 4, "helios": 1, "frontier": 0}, "load restores exact per-faction wanted levels")
+	game.save_enabled = false
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+
+
+func _test_missile_racks(game: Node, player: PlayerShip) -> void:
+	print("-- missile pylons: 2/3-rack loadouts, base swapping, key mapping, persistence")
+	game.call("start_game", false)
+	await physics_frame
+	_check((game.get("missile_loadout") as Array) == ["javelin", "eraser", "stalker"] and int(game.get("selected_missile_slot")) == 0 and String(game.get("selected_missile")) == "javelin", "new Kestrel has three racks [Javelin, Eraser, Stalker] with slot 0 selected")
+	game.call("_select_missile_slot", 1)
+	_check(int(game.get("selected_missile_slot")) == 1 and String(game.get("selected_missile")) == "eraser", "key6 selects Kestrel's second rack (Eraser) as before")
+	game.call("_select_missile_slot", 2)
+	_check(int(game.get("selected_missile_slot")) == 2 and String(game.get("selected_missile")) == "stalker", "key7 selects Kestrel's third rack (Stalker) as before")
+	var base_menu: BaseMenu = game.get("base_menu")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	game.set("credits", 200000)
+	_check(bool(game.call("base_buy_ship", "swift")) and (game.get("missile_loadout") as Array) == ["javelin", "eraser"] and (game.get("missile_loadout") as Array).size() == 2, "switching to 2-rack Swift keeps Javelin + Eraser and clamps selection to slot 0")
+	_check(int(game.get("selected_missile_slot")) == 0 and String(game.get("selected_missile")) == "javelin", "after losing third rack, selected missile slot falls back to Javelin")
+	game.call("leave_base")
+	await physics_frame
+	game.call("_select_missile_slot", 1)
+	_check(int(game.get("selected_missile_slot")) == 1 and String(game.get("selected_missile")) == "eraser", "Swift key6 selects its second rack (Eraser)")
+	var before_refused_slot: String = String(game.get("selected_missile"))
+	game.call("_select_missile_slot", 2)
+	_check(String(game.get("selected_missile")) == before_refused_slot and int(game.get("selected_missile_slot")) == 1, "Swift refuses key7 because it has only two missile racks")
+	game.call("_enter_base", "kepler7")
+	await process_frame
+	base_menu._set_tab("equipment")
+	await process_frame
+	base_menu._on_cycle_missile_slot(1)
+	_check((game.get("missile_loadout") as Array) == ["javelin", "stalker"] and base_menu._status.text.contains("导弹挂架 02") and base_menu._status.text.contains("STALKER"), "equipment pylon button cycles Swift rack 2 Eraser → unused Stalker with status")
+	base_menu._on_cycle_missile_slot(0)
+	_check((game.get("missile_loadout") as Array) == ["eraser", "stalker"] and base_menu._status.text.contains("导弹挂架 01"), "equipment pylon button cycles Swift rack 1 Javelin → unused Eraser")
+	_check(not bool(game.call("base_cycle_missile_slot", 2)) and not bool(game.call("base_cycle_missile_slot", -1)), "invalid missile rack index is refused without change")
+	_check(bool(game.call("base_buy_ship", "kestrel")) and (game.get("missile_loadout") as Array) == ["eraser", "stalker", "javelin"] and (game.get("missile_loadout") as Array).size() == 3, "switching back to 3-rack Kestrel keeps two mounted types and fills missing Javelin")
+	_check(not bool(game.call("base_cycle_missile_slot", 0)) and (game.get("missile_loadout") as Array).size() == 3, "fully populated three-rack ship has no alternative missile to cycle to")
+	# Persist custom 2-rack loadout.
+	game.set("credits", 200000)
+	_check(bool(game.call("base_buy_ship", "swift")), "buy Swift again for missile-loadout persistence test")
+	_check(bool(game.call("base_cycle_missile_slot", 1)) and (game.get("missile_loadout") as Array) == ["eraser", "javelin"], "cycle Swift rack 2 Stalker → available Javelin for save test")
+	var temp_path: String = "user://starfall_test_missile_racks_%d.json" % OS.get_process_id()
+	game.save_enabled = true
+	game.save_path = temp_path
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	var expected_racks: Array = (game.get("missile_loadout") as Array).duplicate()
+	_check(bool(game.call("save_career")) and FileAccess.file_exists(temp_path), "save writes missile_loadout")
+	game.set("missile_loadout", ["javelin", "eraser", "stalker"])
+	_check(bool(game.call("_load_career")) and (game.get("missile_loadout") as Array) == expected_racks and String(game.get("ship_id")) == "swift" and int(game.get("selected_missile_slot")) == 0 and String(game.get("selected_missile")) == "eraser", "load restores exact Swift two-rack loadout and selects its first missile")
+	var old_file: FileAccess = FileAccess.open(temp_path, FileAccess.WRITE)
+	old_file.store_string(JSON.stringify({"version": 1, "credits": 7777, "ship_id": "kestrel", "last_station_id": "kepler7"}))
+	old_file.close()
+	_check(bool(game.call("_load_career")) and (game.get("missile_loadout") as Array) == ["javelin", "eraser", "stalker"], "old v1 save without missile_loadout gets default three-rack Kestrel loadout")
 	game.save_enabled = false
 	if FileAccess.file_exists(temp_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))

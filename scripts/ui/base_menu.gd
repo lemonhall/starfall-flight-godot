@@ -704,6 +704,32 @@ func _render_equipment(_sid: String) -> void:
 				install_turret_button.pressed.connect(_on_install_turret.bind(turret_index, weapon_key))
 				turret_row.add_child(install_turret_button)
 		_content.add_child(turret_row)
+	_content.add_child(_rule(Color(0.35, 0.7, 0.86, 0.15)))
+	_content.add_child(_label("导弹挂架  //  MISSILE PYLONS", 17, CYAN, true))
+	var mounted_missiles: Array = game.missile_loadout
+	_content.add_child(_label("本船 %d 个导弹挂架（2–3）：按 [5]…[%d] 选挂架，Q发射；只可使用已安装型号，弹药由装备商补给按型号共享。2挂架船可用“切换型号”换成另一个未装导弹；3挂架船默认装齐三种。" % [
+		mounted_missiles.size(), 4 + mounted_missiles.size(),
+	], 12, MUTED, false, true))
+	for missile_index: int in mounted_missiles.size():
+		var mounted_id: String = String(mounted_missiles[missile_index])
+		var mounted_spec: Dictionary = CombatCatalog.MISSILES.get(StringName(mounted_id), {})
+		var missile_row := _row()
+		var missile_text := VBoxContainer.new()
+		missile_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		missile_text.add_child(_label("挂架 %02d  ·  按键 [%d]  ·  %s  ·  弹药 %d/%d" % [
+			missile_index + 1, missile_index + 5, CombatCatalog.missile_display(StringName(mounted_id)),
+			int((game.missile_stock as Dictionary).get(StringName(mounted_id), 0)), int(mounted_spec.get("stock", 0)),
+		], 15, WHITE, true))
+		missile_text.add_child(_label("船体 %.0f / 护盾 %.0f · 追踪 %.2f · 最高速 %.0f · %s" % [
+			float(mounted_spec.get("hull_damage", 0.0)), float(mounted_spec.get("shield_damage", 0.0)),
+			float(mounted_spec.get("turn_rate", 0.0)), float(mounted_spec.get("speed_max", 0.0)), String(mounted_spec.get("note", "")),
+		], 12, MUTED))
+		missile_row.add_child(missile_text)
+		var cycle_missile_button := _button("切换型号", false, 108.0, 34.0, 14)
+		cycle_missile_button.disabled = mounted_missiles.size() >= CombatCatalog.MISSILE_ORDER.size()
+		cycle_missile_button.pressed.connect(_on_cycle_missile_slot.bind(missile_index))
+		missile_row.add_child(cycle_missile_button)
+		_content.add_child(missile_row)
 
 
 func _on_select_weapon_group(group_index: int) -> void:
@@ -808,6 +834,17 @@ func _on_clear_wanted() -> void:
 		_say("已缴纳罚金并撤销本地通缉；签发方声望 +0.03。", GREEN)
 	else:
 		_say("无法撤销通缉：本地没有通缉、信用点不足或不在基地。", AMBER)
+	refresh()
+
+
+func _on_cycle_missile_slot(slot_index: int) -> void:
+	if bool(game.call("base_cycle_missile_slot", slot_index)):
+		var mounted_id: String = String((game.missile_loadout as Array)[slot_index])
+		_say("导弹挂架 %02d 已切换到 %s；飞行中按 [%d] 选择。" % [
+			slot_index + 1, CombatCatalog.missile_display(StringName(mounted_id)), slot_index + 5,
+		], GREEN)
+	else:
+		_say("无法切换导弹挂架：此船挂架已装齐三种、槽位无效或不在基地。", AMBER)
 	refresh()
 
 

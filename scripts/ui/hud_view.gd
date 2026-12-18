@@ -292,7 +292,7 @@ func _draw_credits(w: float) -> void:
 	else:
 		_text(Vector2(left, 149.0), "按 1–4 切组  ·  装备商可购买/安装/换组/卸下", 12, Color(MUTED, 0.95), font_mono, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
 	var missile_spec: Dictionary = CombatCatalog.MISSILES[game.selected_missile]
-	var missile_slot: int = CombatCatalog.MISSILE_ORDER.find(game.selected_missile) + 5
+	var missile_slot: int = int(game.selected_missile_slot) + 5
 	_text(Vector2(left, 172.0), "副武器 [%d] %s  ×%d" % [
 		missile_slot, CombatCatalog.missile_display(game.selected_missile), int(game.missile_stock.get(game.selected_missile, 0)),
 	], 14, WHITE, font_ui, HORIZONTAL_ALIGNMENT_RIGHT, width, true)
